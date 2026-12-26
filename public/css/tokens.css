@@ -1,0 +1,91 @@
+/* Every colour, size and duration in the interface. Each colour holds its light and its dark value;
+   `color-scheme` picks one, so a nested element can switch theme by setting data-theme itself. */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from the back of the screen to the front */
+  --bg: light-dark(#f3f4f1, #121618);
+  --surface: light-dark(#fcfcfa, #1a1f22);
+  --sunk: light-dark(#e9ebe7, #0e1113);
+  --raised: light-dark(#ffffff, #21272a);
+  --hover: light-dark(rgb(16 21 41 / 0.05), rgb(233 235 243 / 0.07));
+  --scrim: light-dark(rgb(16 21 41 / 0.32), rgb(0 0 0 / 0.55));
+
+  /* Ink: text, then secondary text, then quiet labels. All three pass AA on every surface. */
+  --ink: light-dark(#101529, #e9ebf3);
+  --ink-2: light-dark(#474d61, #b2b7c6);
+  --ink-3: light-dark(#626879, #949aab);
+  --on-ink: light-dark(#fcfcfa, #14191b);
+
+  /* Lines: hairline, stronger hairline, and the 3:1 outline of inputs */
+  --line: light-dark(#dfe2dd, #2b3235);
+  --line-2: light-dark(#c8cdc8, #3b4448);
+  --outline: light-dark(#868e91, #6b7579);
+
+  /* Entities. Fixed meaning, never decoration. */
+  --resident: light-dark(#24734a, #4fa878);
+  --world: light-dark(#3545f5, #7486ff);
+  --task: light-dark(#8a3fa8, #cf74c4);
+  --neutral: light-dark(#474d61, #b2b7c6);
+
+  /* Status. Amber and red mean "the admin should look". */
+  --running: var(--world);
+  --waiting: light-dark(#7c8589, #8a9498);
+  --done: var(--resident);
+  --amber: light-dark(#8f5600, #e8a93c);
+  --amber-mark: light-dark(#d18a10, #e8a93c);
+  --amber-wash: light-dark(#fbeccb, #3a2d12);
+  --red: light-dark(#b3302b, #ef7a72);
+  --red-wash: light-dark(#fae0dc, #402020);
+
+  /* Residents and chart series. Validated order; always take slots from 1 upwards. */
+  --cat-1: light-dark(#2a72c8, #4a92e6);
+  --cat-2: light-dark(#b4572a, #cf7446);
+  --cat-3: light-dark(#0a9384, #14a593);
+  --cat-4: light-dark(#6a51c4, #8f78e6);
+  --cat-5: light-dark(#c04c93, #d8629f);
+  --cat-6: light-dark(#7c8a12, #8f9d22);
+  --cat-7: light-dark(#1c9dc9, #2ba3cc);
+  --cat-8: light-dark(#2e8545, #3f9f58);
+
+  /* Type */
+  --font: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei UI", system-ui, sans-serif;
+  --font-num: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei UI", monospace;
+  --text-xs: 12px;
+  --text-s: 13px;
+  --text-m: 14px;
+  --text-l: 16px;
+  --text-xl: 20px;
+  --text-num: 26px;
+
+  /* Space: a 4px scale */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s10: 40px;
+
+  --radius: 8px;
+  --radius-s: 5px;
+  --shadow: 0 1px 2px light-dark(rgb(16 21 41 / 0.06), rgb(0 0 0 / 0.3)), 0 12px 32px light-dark(rgb(16 21 41 / 0.14), rgb(0 0 0 / 0.45));
+  --fast: 120ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --sidebar: 184px;
+  --topbar: 52px;
+}
+
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+
+/* Tone classes set one variable, --tone. Marks, bars and icons read it; text does not. */
+.t-resident, .t-done { --tone: var(--resident); }
+.t-world, .t-running { --tone: var(--world); }
+.t-task { --tone: var(--task); }
+.t-neutral { --tone: var(--neutral); }
+.t-waiting { --tone: var(--waiting); }
+.t-amber { --tone: var(--amber-mark); }
+.t-red { --tone: var(--red); }

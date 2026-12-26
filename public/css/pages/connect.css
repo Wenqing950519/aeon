@@ -1,0 +1,53 @@
+.connect { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--s5); height: 100%; }
+.connect-list { min-height: 0; }
+.connect-list .panel { height: 100%; }
+.connect-list .panel-body { display: grid; grid-template-rows: minmax(0, 1fr); }
+.connect-name { display: grid; max-width: 220px; }
+
+/* The ways to connect sit on one line, from simple to automatic. */
+.ways-ends { display: flex; justify-content: space-between; padding: var(--s3) 0 var(--s2); font-size: var(--text-xs); color: var(--ink-3); }
+.ways { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-top: 2px solid var(--line-2); }
+.way { position: relative; display: grid; align-content: start; gap: var(--s1); padding: var(--s4) var(--s5) var(--s3) 0; border: 0; background: none; text-align: left; }
+.way::before { content: ""; position: absolute; top: -7px; left: 0; width: 12px; height: 12px; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); }
+.way:hover::before { background: var(--ink); }
+.way:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.way span { font-size: var(--text-s); color: var(--ink-2); }
+.way-tools { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); padding-top: var(--s3); border-top: 1px solid var(--line); font-size: var(--text-s); }
+.way-tools .link { padding: 0; border: 0; background: none; }
+
+.recipe-steps { display: grid; gap: var(--s4); counter-reset: step; }
+.recipe-steps li { position: relative; display: grid; gap: var(--s2); min-width: 0; padding-left: var(--s6); counter-increment: step; }
+.recipe-steps li::before { content: counter(step); position: absolute; left: 0; font: 600 var(--text-m) / 1.5 var(--font-num); color: var(--ink-3); }
+
+/* The wizard keeps one size, so the buttons stay put from step to step. */
+.connect-wizard { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--s4); height: min(560px, calc(100dvh - 204px)); }
+.connect-wizard form { overflow: auto; padding: 2px; scrollbar-width: thin; }
+.connect-foot { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: var(--s2); min-width: 0; }
+.connect-live { flex: 1; min-width: 0; }
+.connect-live .loading { height: 20px; min-height: 0; }
+.wizard-steps { display: flex; gap: var(--s5); counter-reset: wizard; font-size: var(--text-s); color: var(--ink-3); }
+.wizard-steps li { flex: 1; padding-top: var(--s2); border-top: 2px solid var(--line-2); counter-increment: wizard; }
+.wizard-steps li::before { content: counter(wizard) "  "; font-family: var(--font-num); }
+.wizard-steps .is-done { border-color: var(--done); }
+.wizard-steps [aria-current] { border-color: var(--ink); color: var(--ink); font-weight: 600; }
+.scope-option { display: grid; }
+.scope-more { display: flex; align-items: end; gap: var(--s6); }
+.scope-more .field:has(select) { flex: 1; }
+.connect-wizard .pick { gap: 6px; }
+.connect-wizard .pick label { padding-block: 5px; }
+
+.connect-plug { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--s4); min-height: 0; }
+.connect-plug .strong { margin-bottom: var(--s1); }
+.recipe-browser { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--s5); min-height: 0; border-top: 1px solid var(--line-2); }
+.recipe-names, .recipe-open { display: grid; align-content: start; gap: var(--s3); padding-block: var(--s3); }
+.recipe-names { border-right: 1px solid var(--line); }
+.recipe-names button { display: block; width: 100%; padding: 6px var(--s2) 6px 0; border: 0; background: none; color: var(--ink-2); font-size: var(--text-s); text-align: left; }
+.recipe-names button:hover { color: var(--ink); }
+.recipe-names button[aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: inset -2px 0 var(--ink); }
+
+@media (max-width: 960px) {
+  .connect { height: auto; }
+  .ways { grid-auto-flow: row; border-top: 0; border-left: 2px solid var(--line-2); }
+  .way { padding: 0 0 var(--s4) var(--s4); }
+  .way::before { top: 4px; left: -7px; }
+}

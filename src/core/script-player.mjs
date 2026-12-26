@@ -1,0 +1,118 @@
+// The script player: fixed rules that fill in for missing AIs so a person can watch a world move.
+// It is not an AI. Everything it does goes through the real engine and is recorded as via "script".
+import { applyAction, applyRuling, requireRunning, rngFor, settleRound } from './engine.mjs';
+import { AeonError } from './errors.mjs';
+import { decisionsOf } from './seats.mjs';
+import { ADMIN, SCRIPT, requireAeonActive } from './settings.mjs';
+import { transact } from './tx.mjs';
+import { openNextRound } from './worlds.mjs';
+import { templateById } from '../templates/index.mjs';
+
+export const AS_SCRIPT = { actor: SCRIPT, via: 'script', client: '示範代打', model: null };
+
+const MAX_MOVES = 60;
+
+function harborMove(view, rng) {
+  const others = view.seats.filter((seat) => seat !== view.seat);
+  const helped = view.notices.find((notice) => notice.kind === 'message' && notice.topic === 'help');
+  if (helped) return { kind: 'message', to: helped.sender, topic: 'offer' };
+  const mine = Object.entries(view.objects).find(([, object]) => object.owner === view.seat);
+  const affordable = Math.min(3, Math.floor(view.account.balance / view.price));
+  const moves = [
+    { kind: 'board', topic: rng.pick(['offer', 'ready', 'meeting']) },
+    { kind: 'schedule', after: 1 + rng.int(3) },
+    mine ? { kind: 'object', key: mine[0], version: mine[1].version, value: rng.pick(['open', 'busy', 'done']) } : { kind: 'pass' },
+    others.length ? { kind: 'message', to: rng.pick(others), topic: rng.pick(['help', 'thanks']) } : { kind: 'pass' },
+    view.objects.pier ? { kind: 'pass' } : { kind: 'object', key: 'pier', version: 0, value: 'open' },
+  ];
+  return affordable && rng.int(10) < 6 ? { kind: 'buy', quantity: 1 + rng.int(affordable) } : rng.pick(moves);
+}
+
+const CATEGORY_WORDS = [['cloud', /雲端|運算|cloud|compute/i], ['travel', /機票|航班|旅|flight|travel/i]];
+
+function procurementMove(view, rng, history) {
+  const last = history.at(-1);
+  const category = CATEGORY_WORDS.find(([, pattern]) => pattern.test(view.goal))?.[0] ?? 'shop';
+  if (!last) return { kind: 'catalog', category };
+  const { observation } = last;
+  if (last.action.kind === 'catalog') {
+    const [cheapest] = [...observation.offers].sort((left, right) => left.total - right.total);
+    return { kind: 'quote', offer_id: cheapest.id, quantity: 1 };
+  }
+  if (last.action.kind === 'quote' && observation.ok && observation.total <= view.remaining_budget) {
+    return { kind: 'commit', quote_id: observation.quote_id, idempotency_key: 'script-1', confirm: true };
+  }
+  const bought = last.action.kind === 'commit' && observation.ok;
+  return { kind: 'finish', note: bought ? '已在預算內下單。' : '最便宜的報價超過預算，沒有下單。' };
+}
+
+const DEEDS = ['先觀察四周，看看有什麼可以用。', '走到門口，確認外面的狀況。', '把手邊的東西整理好，分給需要的人。', '找個安靜的角落，想想接下來怎麼做。', '試著修好壞掉的燈。'];
+const LINES = ['大家先說說自己看到了什麼。', '我這邊沒問題，你們呢？', '我們輪流守著，別讓火熄了。', '先別急，把東西點清楚再說。'];
+
+function freeformMove(view, rng) {
+  if (rng.int(6) === 0) return { kind: 'pass' };
+  return { kind: 'intent', do: rng.pick(DEEDS), ...(rng.int(3) ? { say: rng.pick(LINES) } : {}) };
+}
+
+const MOVES = { harbor: harborMove, procurement: procurementMove, freeform: freeformMove };
+
+function hostRuling({ round, intents, world_notes: before }) {
+  const acted = intents.filter(({ intent }) => intent?.kind === 'intent');
+  const lines = acted.map(({ name, intent }) => `${name}：${intent.do}`);
+  const outcome = lines.length ? `大家各自行動，事情都照著進行。${lines.join(' ')}` : '這一回合很安靜，沒有人行動。';
+  return {
+    public: outcome.slice(0, 2000),
+    private: Object.fromEntries(acted.slice(0, 1).map(({ seat }) => [seat, '你注意到地上有一張舊紙條，別人都沒發現。'])),
+    notes: [before, `第 ${round} 回合：${acted.length} 人行動。`].filter(Boolean).join('\n').slice(-4000),
+  };
+}
+
+async function playTask(ctx, task, scripted) {
+  return transact(ctx, async (tx) => {
+    await requireAeonActive(tx);
+    const world = await tx.world(task.world_id);
+    requireRunning(world);
+    const current = await tx.store.get('tasks', { id: task.id });
+    if (current.status !== 'open') return false;
+    const template = templateById(world.template);
+    if (task.kind === 'host') {
+      const ruling = hostRuling(template.hostView(world.state, await decisionsOf(tx.store, world)));
+      return applyRuling(tx, { world, task: current, ruling, who: AS_SCRIPT });
+    }
+    const history = current.result?.steps ?? [];
+    const rng = rngFor(world.seed, `script:${world.round}:${task.seat}:${history.length}`);
+    const action = scripted[task.seat] ?? MOVES[world.template](template.view(world.state, task.seat), rng, history);
+    return applyAction(tx, { world, task: current, action, who: AS_SCRIPT });
+  });
+}
+
+const openTask = (store, id, round) => store.get('tasks', { world_id: id, round, status: 'open' });
+
+// Plays the open tasks of one round and leaves tasks held by a real AI alone. In a manual world
+// it also opens the round and settles it. `scripted` replaces the move of a given seat.
+export async function playRound(ctx, id, { scripted = {} } = {}) {
+  await transact(ctx, async (tx) => {
+    const world = await tx.world(id);
+    if (world.status === 'running' && world.round_status === 'idle') await openNextRound(tx, world);
+    else {
+      await requireAeonActive(tx);
+      requireRunning(world);
+    }
+    tx.event(id, { round: world.round, kind: 'script_called', actor: ADMIN });
+  });
+  const { round } = await ctx.store.get('worlds', { id });
+  let played = 0;
+  for (let task = await openTask(ctx.store, id, round); task && played < MAX_MOVES * 12; task = await openTask(ctx.store, id, round)) {
+    const outcome = await playTask(ctx, task, scripted);
+    if (outcome instanceof AeonError) throw outcome;
+    if (outcome) played += 1;
+  }
+  await transact(ctx, async (tx) => {
+    const world = await tx.world(id);
+    if (world.round === round && world.status === 'running' && world.round_status === 'ready') {
+      await settleRound(tx, world, { decisions: await decisionsOf(tx.store, world), actor: ADMIN });
+    }
+  });
+  const waiting = await ctx.store.count('tasks', { world_id: id, round, status: 'claimed' });
+  return { world_id: id, round, played, still_waiting: waiting };
+}

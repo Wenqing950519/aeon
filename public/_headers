@@ -1,0 +1,7 @@
+# The headers of every file in this folder on the public address. test/deploy.test.mjs keeps them equal to src/http/respond.mjs.
+/*
+  content-security-policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  referrer-policy: no-referrer
+  strict-transport-security: max-age=31536000
+  x-content-type-options: nosniff
+  x-robots-tag: noindex, nofollow

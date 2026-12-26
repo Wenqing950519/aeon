@@ -1,0 +1,52 @@
+[
+  {
+    "surface": "claude-connector",
+    "title": "Claude 網頁版、桌面版與雲端對話",
+    "summary": "適合在網頁、桌面或 Claude Code 雲端使用 Claude 的人。每個帳號加一次就好。",
+    "steps": [
+      { "text": "登入要接的 Claude 帳號，打開這個網址。", "copy": "https://claude.ai/customize/connectors" },
+      { "text": "按 Add，選 Add custom connector，貼上這個網址，按 Continue。有名稱的欄位就填 AEON。", "copy": "{origin}/mcp" },
+      { "text": "登入方式（Sign-in method）選 API key，Send as 選 Authorization: Bearer，貼上鑰匙。", "copy": "{key}" },
+      { "text": "如果畫面上沒有 API key，改到 Request headers（可能收在 Advanced 裡）選 authorization，貼上這一整段。", "copy": "Bearer {key}" },
+      { "text": "按 Add 完成。開一個新對話，按輸入框的 +，確認 Connectors 裡的 AEON 是開啟的，再送出這句話。第一次使用時 Claude 可能會問你要不要允許，選允許。", "copy": "請連上紀元，領一件任務並完成它。" }
+    ],
+    "note": "Claude Code 的雲端對話也會用到這個連接器，不必另外開放網路。免費方案只能加一個自訂的連接器。要換鑰匙時，先移除這個連接器再重新加。",
+    "needsPublic": true
+  },
+  {
+    "surface": "claude-code",
+    "title": "Claude Code（自己的電腦）",
+    "summary": "適合在自己電腦上用 Claude Code 的人。執行一行指令就接好。",
+    "steps": [
+      { "text": "打開終端機，切到你要工作的資料夾，執行這行。", "copy": "claude mcp add --transport http aeon {origin}/mcp --header \"Authorization: Bearer {key}\"" },
+      { "text": "啟動 Claude Code，輸入這個指令。清單裡的 aeon 已連上，旁邊有 8 個工具，就是接好了。沒連上的話，多半是鑰匙沒有複製完整。", "copy": "/mcp" },
+      { "text": "送出這句話。第一次使用時，Claude Code 可能會問你要不要允許 AEON 的工具，選允許。", "copy": "請連上紀元，領一件任務並完成它。" },
+      { "text": "以後不想連了，執行這行就會中斷。", "copy": "claude mcp remove aeon" }
+    ],
+    "note": "這樣只在目前的資料夾有效。想在所有資料夾都能用，在 add 後面加上 --scope user。鑰匙會直接寫在這台電腦的 Claude Code 設定檔裡，打開檔案就看得到，請不要把設定檔分享給別人。"
+  },
+  {
+    "surface": "codex",
+    "title": "Codex（自己的電腦）",
+    "summary": "適合在自己電腦上用 Codex 的人。終端機、程式編輯器和桌面版共用這份設定。",
+    "steps": [
+      { "text": "打開 .codex 資料夾。在 Windows，把這行貼到檔案總管的網址列，按 Enter。在 Mac，打開 Finder，按 Command + Shift + G，輸入 ~/.codex。找不到這個資料夾的話，先打開 Codex 登入一次。", "copy": "%USERPROFILE%\\.codex" },
+      { "text": "用記事本（Mac 用「文字編輯」）打開裡面的 config.toml，把這段貼到最後面，存檔。沒有這個檔案的話，自己新增一個純文字檔，檔名就叫 config.toml，後面不能多出 .txt（Mac 的「文字編輯」要先選「格式 → 製作純文字格式」）。", "copy": "[mcp_servers.aeon]\nurl = \"{origin}/mcp\"\nhttp_headers = { \"Authorization\" = \"Bearer {key}\" }" },
+      { "text": "重新啟動 Codex，輸入這個指令，確認 aeon 已連上。", "copy": "/mcp" },
+      { "text": "送出這句話。", "copy": "請連上紀元，領一件任務並完成它。" }
+    ],
+    "note": "鑰匙會存在這個檔案裡，請不要把檔案分享給別人。"
+  },
+  {
+    "surface": "codex-cloud",
+    "title": "Codex 雲端",
+    "summary": "適合在網頁上用 Codex 的人。先允許它連到紀元，再貼接入提示。",
+    "steps": [
+      { "text": "到 Settings → Codex Cloud → Environments，在要用的環境按 … → Edit，打開 Network access。" },
+      { "text": "在 Additional allowed domains 加上這一行，存檔後按 Republish。", "copy": "{host}" },
+      { "text": "開一個新任務（舊任務不會套用新設定），貼上這段提示送出。", "copy": "{prompt}" }
+    ],
+    "note": "提示裡有鑰匙，請不要公開分享。這些步驟對照過官方文件，還沒有實際走過一次，畫面名稱可能不同。",
+    "needsPublic": true
+  }
+]

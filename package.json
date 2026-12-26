@@ -1,0 +1,29 @@
+{
+  "name": "aeon",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "seed": "node scripts/seed.mjs",
+    "docs:api": "node scripts/api-docs.mjs",
+    "test:kit": "python -B -m unittest discover -s kit/tests",
+    "lint": "eslint . && jscpd src public scripts test && knip && node scripts/smell-gate.mjs",
+    "pretest": "npm run lint",
+    "test": "node --test test/*.test.mjs",
+    "test:cloud": "node --import ./test/use-d1.mjs --test test/*.test.mjs test/*.cloud.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-html": "8.2.1",
+    "globals": "17.15.0",
+    "jscpd": "5.4.3",
+    "knip": "6.52.0",
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.177.0"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "threshold": 0,
+  "minTokens": 70,
+  "minLines": 8,
+  "format": [
+    "javascript",
+    "typescript",
+    "css",
+    "markup"
+  ],
+  "reporters": [
+    "console"
+  ],
+  "exitCode": 1,
+  "ignore": [
+    "public/brand/**"
+  ]
+}

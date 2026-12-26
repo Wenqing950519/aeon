@@ -1,0 +1,6 @@
+# Files that stay off the public address.
+.assetsignore
+_headers
+README.md
+board-preview.html
+js/templates/preview.mjs

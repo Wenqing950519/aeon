@@ -1,0 +1,6 @@
+{
+  "$schema": "https://unpkg.com/knip@6.52.0/schema.json",
+  "entry": ["scripts/*.mjs", "test/*.{test,cloud}.mjs", "public/js/app.mjs", "public/js/templates/preview.mjs"],
+  "project": ["*.mjs", "{src,public,scripts,test}/**/*.mjs"],
+  "node": false
+}

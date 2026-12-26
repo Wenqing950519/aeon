@@ -1,0 +1,41 @@
+// AEON on Cloudflare. How to deploy, step by step: docs/deploy.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aeon",
+  "main": "src/worker.mjs",
+  // The newest date the pinned workerd can run, so the tests and the public address behave the same.
+  "compatibility_date": "2026-12-17",
+
+  // One address only. A second one would go around the rules set on the domain.
+  "routes": [{ "pattern": "aeon.lisheng.cv", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Files are free as long as the Worker does not run for them, so never set run_worker_first to true.
+  // An unknown path must stay a 404: with "single-page-application" a program that looks for sign-in
+  // details under /.well-known/ would get the dashboard instead of "there are none".
+  "assets": {
+    "directory": "public",
+    "not_found_handling": "none",
+    "run_worker_first": ["/api/*", "/agent/*", "/mcp", "/kit/*", "/.well-known/*"]
+  },
+
+  // The kit and the two documents travel inside the Worker as text.
+  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.py"], "fallthrough": true }],
+
+  // scripts/deploy.mjs refuses to run until database_id holds the id of the real database.
+  "d1_databases": [{ "binding": "DB", "database_name": "aeon", "database_id": "7f9e4699-31d1-4e04-8322-15abd196f326", "migrations_dir": "migrations" }],
+
+  // Requests without a valid key, per caller. namespace_id must be unique in the account.
+  "ratelimits": [{ "name": "STRANGERS", "namespace_id": "8801", "simple": { "limit": 30, "period": 60 } }],
+
+  // Milliseconds of computing for one request; the default is 30000. The dashboard and the AIs use a few,
+  // a sign-in about 50, checking a long record or restoring a 10 MB backup one to three thousand.
+  "limits": { "cpu_ms": 10000 },
+  // Logs are billed by volume and would hold the addresses of visitors.
+  "observability": { "enabled": false },
+
+  "vars": { "AEON_HOST": "aeon.lisheng.cv" },
+  // Names only. The values are set with `wrangler secret put`, and a deploy without them is refused.
+  "secrets": { "required": ["AEON_SESSION_KEY", "AEON_SETUP_CODE"] }
+}

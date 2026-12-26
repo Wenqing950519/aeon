@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="701" height="180" viewBox="-12 0 701 180" role="img" aria-label="AEON">
+<title>AEON</title>
+<g id="symbol" fill="#3545F5" transform="translate(0 5.4) scale(.9)"><path d="M0 180 75 28Q85 8 100 8T125 28L140 58Q120 66 107 78L100 64 42 180Z"/>
+<path d="M55 180C80 112 131 62 198 54C152 76 117 117 97 180Z"/>
+<path d="M129 139Q140 119 155 104L193 180H149.5Z"/>
+<circle cx="169" cy="28" r="16"/></g>
+<g fill="#101529"><g id="AEON" fill-rule="evenodd" transform="translate(211 40)">
+<path d="M0 100 47 0H68L115 100H94L84 78H31L21 100ZM38 62H77L57.5 19Z"/>
+<path transform="translate(130)" d="M0 0H88V17H0ZM0 41.5H77V58.5H0ZM0 83H88V100H0Z"/>
+<path transform="translate(232)" d="M54  -2H60C92 -2 114 19 114 50S92 102 60 102H54C22 102 0 81 0 50S22 -2 54 -2ZM54 15C33 15 19 29 19 50S33 85 54 85H60C81 85 95 71 95 50S81 15 60 15Z"/>
+<path transform="translate(366)" d="M0 100V0H19L81 72V0H100V100H81L19 28V100Z"/>
+</g></g>
+</svg>

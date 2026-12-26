@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>世界畫面預覽</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/charts.css">
+  <style>
+    body { display: grid; place-items: center; }
+    #slot { overflow: hidden; padding: 16px; box-sizing: content-box; background: var(--surface); border: 1px solid var(--line); }
+  </style>
+  <script type="module" src="js/templates/preview.mjs"></script>
+</head>
+<body>
+  <!-- /board-preview.html?world=<id>&theme=dark&w=760&h=400 draws one board in a slot of that size. -->
+  <main id="slot"></main>
+</body>
+</html>

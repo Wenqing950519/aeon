@@ -1,0 +1,53 @@
+.task-queue { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: var(--s3); height: 100%; }
+.task-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s6); min-height: 0; }
+
+.task-row { gap: var(--s2); }
+.rows > .task-row:hover { background: var(--hover); }
+.task-link { display: flex; flex: 1; align-items: start; gap: var(--s3); min-width: 0; }
+.rows .task-link:hover { background: none; }
+.task-face { display: grid; flex: none; place-items: center; width: 24px; height: 24px; }
+.task-lines { display: grid; flex: 1; min-width: 0; line-height: 1.45; }
+.task-note { font-size: var(--text-s); }
+
+/* One task */
+.task-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s8); height: 100%; }
+.task-page > .region > .panel, .task-page .panel-body > .panel { height: 100%; }
+.task-page .panel-body > .panel { padding-top: var(--s1); }
+.task-page .tab-panel { flex: 1; overflow: auto; scrollbar-width: thin; }
+.task-page .facts { gap: var(--s3) var(--s5); }
+.task-right { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; min-height: 0; }
+.task-right > .panel { flex: 1; }
+.task-right > :empty { display: none; }
+.task-live { min-height: 0; }
+.task-live:has(+ [hidden]) { flex: 1; }
+.task-side { display: flex; flex-direction: column; gap: var(--s4); height: 100%; }
+.task-side > .panel:first-child { flex: none; }
+.task-side > .panel + .panel { flex: 1; }
+.task-state { display: grid; gap: var(--s3); padding-top: var(--s3); }
+.task-live > .task-state { padding-top: 5px; }
+.task-side .facts { row-gap: 6px; }
+
+.task-list, .task-steps { display: grid; gap: 6px; }
+.task-list .quiet, .task-steps .quiet { margin-left: var(--s2); font-size: var(--text-xs); }
+.task-steps { padding-left: 1.4em; list-style: decimal; }
+.task-move { flex: none; width: 9em; }
+
+.task-result { display: grid; gap: var(--s5); padding: var(--s3) 0; }
+.task-block { display: grid; justify-items: start; gap: var(--s2); }
+.task-block > .rows { width: 100%; }
+.task-block > .rows .row { flex: 1; }
+
+/* The three steps of the manual relay */
+.task-guide { display: grid; gap: var(--s4); padding: var(--s3) var(--s1) var(--s2) 0; }
+.task-guide > li { display: flex; gap: var(--s3); }
+.task-number { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--task); border-radius: 50%; font-size: var(--text-s); }
+.task-step { display: grid; flex: 1; gap: var(--s2); min-width: 0; padding-top: 2px; }
+.task-step .copy pre { max-height: 60px; }
+.task-paste { gap: var(--s3); }
+.task-send { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s3); }
+.task-send .btn { height: 36px; }
+
+@media (max-width: 960px) {
+  .task-queue, .task-page { height: auto; }
+  .task-columns, .task-page { grid-template-columns: minmax(0, 1fr); }
+}

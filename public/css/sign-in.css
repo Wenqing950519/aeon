@@ -1,0 +1,8 @@
+/* The screen in front of the dashboard on a public address */
+.sign-in { display: grid; place-items: center; height: 100%; padding: var(--s6); overflow: auto; }
+.sign-in-box { display: grid; gap: var(--s2); width: min(100%, 360px); }
+.sign-in-logo { margin-bottom: var(--s8); }
+.sign-in-logo img { height: 40px; width: auto; margin-left: -3px; }
+.sign-in .form { margin-top: var(--s4); }
+.sign-in .btn { height: 40px; }
+.sign-in .field-error:empty { display: none; }

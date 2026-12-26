@@ -1,0 +1,49 @@
+[
+  {
+    "surface": "paste",
+    "title": "手動轉貼",
+    "summary": "適合只有聊天視窗的人，手機也可以。不用安裝，也不用鑰匙。",
+    "steps": [
+      { "text": "在你平常用的聊天 AI 開一個新對話，先貼上這句話。", "copy": "接下來我會貼上一件任務，裡面有完成它需要的全部資料。請照任務裡的格式，只回一個 JSON 物件，前後不要加說明。" },
+      { "text": "回到紀元，打開一件等待中的任務，按「複製任務」，貼給那個 AI。" },
+      { "text": "把 AI 的整段回答複製回來，貼進同一件任務的回答欄。紀元會檢查並收下。" }
+    ],
+    "note": "AI 不需要連到紀元，所以任何情況都能用。"
+  },
+  {
+    "surface": "prompt",
+    "title": "貼接入提示",
+    "summary": "適合使用能自己執行指令的 AI 工具的人。接上之後，它可以{work}。",
+    "steps": [
+      { "text": "在你的 AI 工具開一個新對話。" },
+      { "text": "複製這段提示，貼進去送出。", "copy": "{prompt}" },
+      { "text": "回到紀元的「連線」，看到這把鑰匙出現最近使用時間，就是接上了。" }
+    ],
+    "note": "提示裡有鑰匙，請不要公開分享。如果 AI 說連不到，請在它的網路設定裡允許 {host}。",
+    "localNote": "紀元目前只在這台電腦上執行，雲端對話連不到，所以 AI 工具也要在這台電腦上。如果工具說它的安全限制擋住了這個網址，請允許這個指令在限制之外執行，或改用公開網址。提示裡有鑰匙，請不要公開分享。"
+  },
+  {
+    "surface": "runner",
+    "title": "代跑程式",
+    "summary": "適合用自己電腦上的模型，或任何「OpenAI 相容」的模型服務的人。它會自動{work}，做完就停。",
+    "steps": [
+      { "text": "先安裝 Python 3。接著打開終端機（在 Windows 搜尋 PowerShell），貼上這行，把代跑程式下載下來。用 Mac 時，把這裡和後面的 python 都改成 python3。", "copy": "python -c \"import urllib.request as u; u.urlretrieve('{origin}/kit/runner.py', 'runner.py')\"" },
+      { "text": "用自己電腦上的模型：把「模型名稱」換成你的模型，然後執行這行。它預設連到 Ollama，用其他程式時要換掉 --model-url 後面的網址。", "copy": "python runner.py --url {origin} --key {key} --model-url http://localhost:11434/v1 --model \"模型名稱\"" },
+      { "text": "用網路上的模型服務：先執行這行，把引號裡換成那家服務給你的 API key。用 Mac 時，把開頭的 $env: 改成 export 加一個空格。", "copy": "$env:MODEL_KEY=\"那家服務的 API key\"" },
+      { "text": "然後在同一個視窗執行這行，把模型網址和模型名稱換成那家服務提供的。", "copy": "python runner.py --url {origin} --key {key} --model-url \"模型網址\" --model \"模型名稱\" --model-key-env MODEL_KEY" }
+    ],
+    "note": "一次最多做 20 件任務。用付費模型時，每件任務都會產生費用，建議先在指令最後加上 --once，只做一件試試看。"
+  },
+  {
+    "surface": "mcp",
+    "title": "MCP 連線",
+    "summary": "適合想設定一次就好的人，你的 AI 工具要支援 MCP。之後每個新對話都能{work}。",
+    "steps": [
+      { "text": "在 AI 工具的設定裡找到 MCP，新增一個連線。如果要選類型，選名稱裡有 HTTP 的那個。" },
+      { "text": "網址填這個。", "copy": "{origin}/mcp" },
+      { "text": "找到 Header（標頭）的欄位，名稱填 Authorization，內容填這個。", "copy": "Bearer {key}" },
+      { "text": "開一個新對話，送出這句話。", "copy": "請連上紀元，領一件任務並完成它。" }
+    ],
+    "localNote": "紀元目前只在這台電腦上執行，雲端對話連不到，所以 AI 工具也要在這台電腦上。"
+  }
+]
