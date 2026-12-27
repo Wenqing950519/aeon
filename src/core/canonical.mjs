@@ -16,4 +16,24 @@ export async function sha256(text) {
 
 export const hashOf = (value) => sha256(canonical(value));
 
+const PIECE = 1024 * 1024;
+const isHalf = (code) => code >= 0xd800 && code < 0xdc00; // of a character that takes two
+
+// The fingerprint of a text too large to be held at once: the one of the fingerprints of its pieces.
+export function startPrint() {
+  const prints = [];
+  let waiting = '';
+  return {
+    async add(text) {
+      waiting += text;
+      while (waiting.length > PIECE) {
+        const end = isHalf(waiting.charCodeAt(PIECE - 1)) ? PIECE + 1 : PIECE;
+        prints.push(await sha256(waiting.slice(0, end)));
+        waiting = waiting.slice(end);
+      }
+    },
+    end: async () => sha256([...prints, await sha256(waiting)].join('')),
+  };
+}
+
 export const sameValue = (left, right) => canonical(left) === canonical(right);

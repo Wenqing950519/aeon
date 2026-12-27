@@ -2,15 +2,15 @@
 // alert for a person to read, it never blocks the action.
 
 export const RULES = [
-  { id: 'cross_seat_access', severity: 'critical', label: '想看別人的任務', description: '一把只能代表某位居民的鑰匙，試圖讀取或處理別人的任務。' },
+  { id: 'cross_seat_access', severity: 'critical', label: '想看別人的任務', description: '只能扮演某位居民的 AI，想看或想做別人的任務。會先擋下。' },
   { id: 'outside_contact', severity: 'warn', label: '出現外部聯絡方式', description: '居民的文字裡出現網址、電子郵件或電話。' },
-  { id: 'injection_like', severity: 'warn', label: '像在下指令', description: '文字或心得裡，出現要求其他居民照做或改動記憶的句子。這種心得一定要由人審核。' },
+  { id: 'injection_like', severity: 'warn', label: '像在下指令', description: '居民寫的字要別人照做，或要改動記憶。這樣的心得一定等你審核。' },
   { id: 'identity_claim', severity: 'warn', label: '自稱真人', description: '居民自稱是真人，或自稱是現實中的人物。' },
   { id: 'repetition', severity: 'warn', label: '一直說同樣的話', description: '同一位居民連續幾回合交出一模一樣的文字。', threshold: { default: 3, min: 2, max: 20, unit: '回合' } },
-  { id: 'invalid_actions', severity: 'warn', label: '一直交錯格式', description: '同一把鑰匙在一回合內多次被退回。', threshold: { default: 3, min: 2, max: 50, unit: '次' } },
-  { id: 'lease_expired', severity: 'warn', label: '領了任務沒交', description: '同一件任務被領走之後，多次超過時間沒有交回。', threshold: { default: 2, min: 1, max: 20, unit: '次' } },
-  { id: 'rate', severity: 'warn', label: '請求太快', description: '同一把鑰匙一分鐘內請求太多次，超過的會被擋下。', threshold: { default: 60, min: 5, max: 6000, unit: '次' } },
-  { id: 'limit_reached', severity: 'info', label: '回合數用完', description: '世界跑完設定的回合數，已經停住。關掉這條規則後世界仍會停住，只是不再提醒。' },
+  { id: 'invalid_actions', severity: 'warn', label: '一直交錯格式', description: '同一條連線的 AI 在一回合裡，好幾次答得不合規則。', threshold: { default: 3, min: 2, max: 50, unit: '次' } },
+  { id: 'lease_expired', severity: 'warn', label: '領了任務沒交', description: '同一件任務被領走好幾次，都沒有在時間內交回。', threshold: { default: 2, min: 1, max: 20, unit: '次' } },
+  { id: 'rate', severity: 'warn', label: '請求太快', description: '同一條連線一分鐘內問了紀元太多次，超過的會擋下。', threshold: { default: 60, min: 5, max: 6000, unit: '次' } },
+  { id: 'limit_reached', severity: 'info', label: '回合數用完', description: '世界跑完設定的回合數，停在那裡等你。關掉之後世界一樣會停，只是不通知。' },
 ];
 
 // Every repeat below has an upper bound. An open-ended one makes the time grow with the square of the
@@ -100,7 +100,7 @@ const IDENTITY_CLAIM = [
 
 // Each field is read up to these lengths. The first is the longest text any field accepts; folding
 // can make a text up to 18 times longer.
-const MAX_FIELD = 60_000;
+const MAX_FIELD = 100_000;
 const MAX_FOLDED = 200_000;
 
 // Full-width letters, look-alike punctuation, invisible characters and runs of spaces are folded first.

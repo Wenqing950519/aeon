@@ -37,7 +37,7 @@ function useTidy(form) {
 
 // start: 'tidy' fills in the ready-made text; residentId picks the resident.
 export async function openTaskForm(ctx, { start, residentId } = {}) {
-  const { residents } = await ctx.api.get('/residents');
+  const { residents } = await ctx.api.get('/residents/names');
   const people = residents.filter(({ status }) => status === 'active').map(({ id, name }) => ({ value: id, label: name }));
   const { node } = openForm({
     title: TEXT.title,

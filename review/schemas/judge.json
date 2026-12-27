@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["points", "wrong_turns", "asked_for_help", "why"],
+  "properties": {
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["what", "ok", "why"],
+        "properties": { "what": { "type": "string" }, "ok": { "type": "boolean" }, "why": { "type": "string" } }
+      }
+    },
+    "wrong_turns": { "type": "integer", "minimum": 0 },
+    "asked_for_help": { "type": "integer", "minimum": 0 },
+    "why": { "type": "string" }
+  }
+}

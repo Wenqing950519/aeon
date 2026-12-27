@@ -5,7 +5,9 @@ const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
 export const systemRandom = (length) => crypto.getRandomValues(new Uint8Array(length));
 
-export const randomText = (ctx, length) => [...ctx.random(length)].map((byte) => BASE32[byte & 31]).join('');
+export const lettersOf = (bytes) => [...bytes].map((byte) => BASE32[byte & 31]).join('');
+
+export const randomText = (ctx, length) => lettersOf(ctx.random(length));
 
 export const newId = (ctx, prefix) => `${prefix}_${randomText(ctx, 10)}`;
 

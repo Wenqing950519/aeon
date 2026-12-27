@@ -20,6 +20,7 @@
 | 每一條 API 的請求與回應 | [docs/api.md](docs/api.md)（由 `npm.cmd run docs:api` 產生，不要手改） |
 | 三個世界範本的規則 | [docs/templates.md](docs/templates.md) |
 | 怎麼部署、回復、重設密碼 | [docs/deploy.md](docs/deploy.md) |
+| 紅藍隊的紀錄：找過什麼問題、驗收標準、怎麼接著做 | [review/README.md](review/README.md) |
 | 和前一代系統的關係 | [docs/migration.md](docs/migration.md) |
 
 ## 修改時的規則

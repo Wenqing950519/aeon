@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { withPublicHeaders } from '../src/http/respond.mjs';
-import { DDL } from '../src/store/schema.mjs';
+import { CATCH_UP, DDL, FILL } from '../src/store/schema.mjs';
 import { migrationStatements } from './engine.mjs';
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
@@ -23,6 +23,53 @@ test('migrations/ builds the same tables as src/store/schema.mjs', () => {
   assert.deepEqual(structure(migrationStatements()), structure(DDL));
 });
 
+test('migrations/ fills a new column the way the local copy does, right after adding it', () => {
+  const statements = migrationStatements().map((statement) => statement.trim());
+  for (const [column, fill] of Object.entries(FILL)) {
+    const [table, name] = column.split('.');
+    const added = statements.findIndex((statement) => statement.startsWith(`ALTER TABLE ${table} ADD COLUMN ${name} `));
+    assert.ok(added >= 0 && statements.indexOf(fill) > added, column);
+  }
+});
+
+test('what an earlier program wrote on the new tables is made up for, and what was decided since stays', () => {
+  const db = new DatabaseSync(':memory:');
+  for (const statement of migrationStatements()) db.exec(statement);
+  const fill = (table, row) => {
+    const missing = db.prepare('SELECT name FROM pragma_table_info(?) WHERE "notnull" = 1').all(table).map(({ name }) => [name, 0]);
+    const entries = Object.entries({ ...Object.fromEntries(missing), ...row });
+    db.prepare(`INSERT INTO ${table} (${entries.map(([name]) => name).join(', ')}) VALUES (${entries.map(() => '?').join(', ')})`).run(...entries.map(([, value]) => value));
+  };
+  fill('residents', { id: 'res_a', head_version: 'mem_3' });
+  fill('memory_versions', { id: 'mem_3', resident_id: 'res_a', seq: 3, items: '[]' });
+  const report = (number) => JSON.stringify({ report: { summary: '整理好了。', content: '', memory_items: [{ text: '退潮才搬貨。' }] }, packet: { you: { memory: { number } } } });
+  const handedIn = { kind: 'assignment', status: 'done', resident_id: 'res_a' };
+  fill('tasks', { ...handedIn, id: 'tsk_unseen', result: report(3) });
+  fill('tasks', { ...handedIn, id: 'tsk_dropped', result: report(3), review: 'dropped', outcome: '{"text":"已經看過。"}' });
+  fill('tasks', { ...handedIn, id: 'tsk_old_memory', result: report(2) });
+  fill('worlds', { id: 'wld_a', round: 2, progress: '{"rounds":[[1,2,2,0,0]],"alone":{}}' });
+  const entry = (seq, round, kind, data) => fill('events', { world_id: 'wld_a', seq, round, kind, data: JSON.stringify(data) });
+  entry(1, 1, 'round_opened', { awake: ['s01', 's02'] });
+  entry(2, 1, 'decision', { action: { kind: 'buy' } });
+  entry(3, 1, 'decision', { action: { kind: 'buy' } });
+  entry(4, 2, 'round_opened', { awake: ['s01', 's02'] });
+  entry(5, 2, 'decision', { action: { kind: 'pass' } });
+  const read = () => ({
+    tasks: db.prepare('SELECT id, review, outcome FROM tasks ORDER BY rowid').all().map((row) => Object.values(row)),
+    rounds: JSON.parse(db.prepare('SELECT progress FROM worlds').get().progress).rounds.sort(),
+  });
+  const wanted = {
+    tasks: [['tsk_unseen', 'pending', '{"text":"整理好了。"}'], ['tsk_dropped', 'dropped', '{"text":"已經看過。"}'], ['tsk_old_memory', null, '{"text":"整理好了。"}']],
+    rounds: [[1, 2, 2, 0, 0], [2, 2, 0, 1, 0]],
+  };
+  // The deploy script hands all of it over as one text, each time it runs.
+  for (let time = 0; time < 2; time += 1) {
+    db.exec(CATCH_UP.join(';\n'));
+    assert.deepEqual(read(), wanted);
+  }
+  db.close();
+});
+
 test('files on the public address carry the same headers as every other answer', () => {
   const [path, ...lines] = read('public/_headers').split(/\r?\n/).filter((line) => line && !line.startsWith('#'));
   const sent = Object.fromEntries(lines.map((line) => line.trim().split(/: (.*)/)));
@@ -37,7 +84,7 @@ test('the deploy script asks first, and its preview shows no secret', () => {
   assert.match(refused.stderr, /--yes/);
   const preview = run('--dry-run');
   assert.equal(preview.status, 0, preview.stderr);
-  const steps = ['Always Use HTTPS', 'd1 create aeon', 'd1 migrations apply aeon --remote', 'secret put AEON_SESSION_KEY', 'secret put AEON_SETUP_CODE', 'wrangler deploy', '完成第一次設定'];
+  const steps = ['Always Use HTTPS', 'wrangler deployments status', 'd1 create aeon', 'd1 migrations apply aeon --remote', 'secret put AEON_SESSION_KEY', 'secret put AEON_SETUP_CODE', 'wrangler deploy\n', 'd1 execute aeon --remote', '完成第一次設定'];
   const places = steps.map((step) => preview.stdout.indexOf(step));
   assert.ok(places.every((place, index) => place > (places[index - 1] ?? -1)), preview.stdout);
   assert.doesNotMatch(preview.stdout, /[A-Za-z0-9_-]{32,}/);

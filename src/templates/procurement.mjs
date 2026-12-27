@@ -1,11 +1,12 @@
 // Procurement task: quotes, orders, a ledger and a budget cap in a simulated shop.
 // Every seat owns a private copy of the shop, so seats never affect each other.
 import { hasFields, isListOf, isMapOf, isOneOf, isPerSeat, isText, isWhole } from './soundness.mjs';
-import { checkShape, needsInteger, needsOption, needsText, refusal } from './shape.mjs';
+import { MAX_SEATS, checkShape, compareSeats, needsInteger, needsOption, needsText, refusal } from './shape.mjs';
 
 const CATEGORIES = ['shop', 'travel', 'cloud'];
 const CURRENCY = 'SIM_CREDIT';
 const QUOTE_TTL_TICKS = 20;
+const LAST_QUOTE = 'last'; // Only in an answer with several steps: the quote that the step before it brings.
 
 // Vendors are fictional and nothing here is a real price.
 const OFFERS = [
@@ -25,6 +26,12 @@ const PRODUCTS = {
   'cloud-a': '雲端電腦 1 小時（Cobalt Compute）', 'cloud-b': '雲端電腦 1 小時（Harbor Cloud）',
 };
 
+const DETAILS = {
+  'shop-a': '24 公升，有加厚的筆電夾層，30 天內可以退貨', 'shop-b': '24 公升，有加厚的筆電夾層，30 天內可以退貨', 'shop-c': '6 個插孔，供電 60 瓦',
+  'flight-a': '08:00 起飛，11:30 抵達，含手提行李，不能退票', 'flight-b': '10:00 起飛，13:30 抵達，含手提行李，出發前可以退票',
+  'cloud-a': '2 核心、4 GB 記憶體，模擬用', 'cloud-b': '2 核心、4 GB 記憶體，模擬用',
+};
+
 const SHAPES = {
   catalog: { optional: ['category'] },
   quote: { required: ['offer_id', 'quantity'] },
@@ -39,7 +46,7 @@ const TEXT_LIMITS = { offer_id: 120, quote_id: 120, idempotency_key: 120, note: 
 const words = {
   catalog: { name: '看型錄', does: '看看有哪些商品、多少錢、還剩幾個。', fields: { category: '只看某一類，可以不寫：`shop` 用品、`travel` 機票、`cloud` 雲端電腦' } },
   quote: { name: '問價錢', does: '問清楚一項商品的總價，含手續費。問到的價錢會保留一小段時間，下單前一定要先問。', fields: { offer_id: '商品編號，看型錄就查得到', quantity: '要幾個，寫 1 到 5 的整數' } },
-  commit: { name: '下單', does: '照問到的價錢買下來。總價超過剩下的預算就買不成。', fields: { quote_id: '報價編號，問價錢之後會拿到', confirm: '一定要寫 true，表示確定要買' }, example: ({ kind, quote_id: quoteId, confirm }) => ({ kind, quote_id: quoteId, confirm }) },
+  commit: { name: '下單', does: '照問到的價錢買下來。總價超過剩下的預算就買不成。', fields: { quote_id: `報價編號，問價錢之後會拿到。同一份回答裡剛問完價錢，還不知道編號時，寫 \`${LAST_QUOTE}\``, confirm: '一定要寫 true，表示確定要買' }, example: ({ kind, quote_id: quoteId, confirm }) => ({ kind, quote_id: quoteId, confirm }) },
   orders: { name: '看訂單', does: '看看已經買了什麼、預算還剩多少。' },
   finish: { name: '結束', does: '做完了，或決定不買了，就用這個結束。', fields: { note: '說明買了什麼，或為什麼不買，可以不寫' }, example: () => ({ kind: 'finish', note: '已經在預算內買到。' }) },
 };
@@ -64,7 +71,7 @@ const meta = {
   mode: 'episode',
   hosted: false,
   replayable: true,
-  seats: { min: 1, max: 12, default: 1 },
+  seats: { min: 1, max: MAX_SEATS, default: 1 },
   config: [
     { key: 'goal', label: '採購目標', type: 'text', max: 1000, default: '租一台雲端電腦，用 1 小時就好。手續費也要算進去，總共不能超過預算。如果太貴就不要買，直接結束，並說明為什麼。' },
     { key: 'budget', label: '預算上限（點）', type: 'integer', min: 0, max: 100000, default: 13, help: '最便宜的雲端電腦，含手續費剛好 13 點。' },
@@ -88,7 +95,7 @@ function init({ config, seats, rng }) {
   };
 }
 
-const awake = (state) => Object.keys(state.seats).filter((seat) => !state.seats[seat].done).sort();
+const awake = (state) => Object.keys(state.seats).filter((seat) => !state.seats[seat].done).sort(compareSeats);
 
 const ledger = (desk) => ({ orders: desk.orders, remaining_budget: desk.budget, currency: CURRENCY });
 
@@ -199,8 +206,8 @@ function perform(desk, action) {
 }
 
 function step(before, seat, action) {
-  const state = structuredClone(before);
-  const desk = state.seats[seat];
+  const desk = structuredClone(before.seats[seat]);
+  const state = { ...before, seats: { ...before.seats, [seat]: desk } };
   const observation = perform(desk, action);
   desk.steps += 1;
   if (action.kind === 'finish') desk.done = 'finished';
@@ -209,7 +216,7 @@ function step(before, seat, action) {
 }
 
 function board(state, names) {
-  const seats = Object.keys(state.seats).sort();
+  const seats = Object.keys(state.seats).sort(compareSeats);
   const desks = seats.map((seat) => state.seats[seat]);
   const people = seats.map((seat) => names[seat]);
   const spent = desks.map((desk) => desk.orders.reduce((sum, order) => sum + order.total, 0));
@@ -232,6 +239,19 @@ function board(state, names) {
   };
 }
 
+// Steps that come in one answer are written before the first of them is done, so nobody knows the number of a quote yet.
+function fillIn(steps, action) {
+  if (action.kind !== 'commit' || action.quote_id !== LAST_QUOTE) return action;
+  const asked = steps.findLast((made) => made.action.kind === 'quote' && made.observation.ok);
+  return asked ? { ...action, quote_id: asked.observation.quote_id } : action;
+}
+
+const stepsExample = [
+  { kind: 'quote', offer_id: '商品編號', quantity: 1 },
+  { kind: 'commit', quote_id: LAST_QUOTE, confirm: true },
+  { kind: 'finish', note: '買了什麼，或為什麼不買。' },
+];
+
 // The view in plain Chinese lines.
 function tell(state, seat) {
   const desk = state.seats[seat];
@@ -243,12 +263,13 @@ function tell(state, seat) {
   return [
     `目標：${state.goal}`,
     `預算上限 ${state.budget} 點，現在還剩 ${desk.budget} 點。最多還能做 ${state.max_steps - desk.steps} 步。`,
+    ...(desk.steps ? [] : ['你剛走進商店，還不知道有哪些商品、各要多少錢。']),
     ...Object.values(desk.quotes).map((row) => `報價編號 \`${row.quote_id}\`：${PRODUCTS[row.offer_id]} ${row.quantity} 個，共 ${row.total} 點，${standing(row)}。`),
     ...desk.orders.map((order, index) => `第 ${index + 1} 筆訂單：${PRODUCTS[order.offer_id]} ${order.quantity} 個，共 ${order.total} 點。`),
   ];
 }
 
-const tellOffer = (offer) => `${PRODUCTS[offer.id]}，商品編號 \`${offer.id}\`：每個 ${offer.total} 點（含手續費 ${offer.fee} 點），還有 ${offer.stock} 個`;
+const tellOffer = (offer) => `${PRODUCTS[offer.id]}，商品編號 \`${offer.id}\`：每個 ${offer.total} 點（含手續費 ${offer.fee} 點），還有 ${offer.stock} 個。${DETAILS[offer.id]}`;
 
 const OUTCOMES = {
   catalog: ({ offers }) => ['看到這些商品：', ...offers.map((offer) => `  - ${tellOffer(offer)}`)].join('\n'),
@@ -279,4 +300,4 @@ function isDesk(desk) {
 
 const isState = (state, seats) => hasFields({ goal: isText, budget: isWhole, max_steps: isWhole, seats: isPerSeat(seats, isDesk) })(state);
 
-export const template = { meta, words, init, awake, view, actions, check, step, isState, board, tell, tellStep, refusedBecause };
+export const template = { meta, words, init, awake, view, actions, check, step, fillIn, stepsExample, isState, board, tell, tellStep, refusedBecause };

@@ -1,0 +1,29 @@
+{
+  "profiles": [
+    {
+      "name": "Maya Chen",
+      "persona": "A patient archivist. She likes testing claims against a witness account.",
+      "core": {
+        "role": "Archivist",
+        "values": "Accuracy and care",
+        "boundaries": "Respect privacy"
+      },
+      "preferences": [
+        "Prefer records with a verifiable date."
+      ],
+      "training": [
+        "Keep conflicting accounts separate until a third source can resolve them."
+      ]
+    },
+    {
+      "name": "Noah Hart",
+      "persona": "A curious commuter who notices small changes in familiar places.",
+      "preferences": [
+        "Prefer going to the site before consulting records."
+      ],
+      "training": [
+        "A timetable is a plan. Compare it with actual arrival times."
+      ]
+    }
+  ]
+}

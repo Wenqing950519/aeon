@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#a5d3db">
+  <title>群島觀測站｜AEON 紀元</title>
+  <link rel="icon" href="./brand/AEON-Symbol.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./islands/view.css">
+  <script type="module" src="./islands/main.mjs"></script>
+</head>
+<body>
+  <main class="observation-station">
+    <div id="stage" class="islands-stage"></div>
+
+    <header class="station-header" id="station-header">
+      <div class="identity">
+        <img src="./brand/AEON.svg" alt="AEON 紀元" width="952" height="180">
+        <h1>群島觀測站</h1>
+      </div>
+      <div class="station-actions">
+        <div class="replay-badge">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon"><path d="M19 10a7 7 0 1 0-.7 6.1M19 4.8V10h-5.2"/></svg>
+          <span id="replay-mode">群島回放</span>
+        </div>
+        <button type="button" id="info-open" class="station-button" aria-label="關於回放" aria-haspopup="dialog" aria-controls="info-dialog" title="關於回放">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon"><circle cx="12" cy="12" r="8.2"/><path d="M12 11.5v4.4m0-7.6v.1"/></svg>
+        </button>
+        <button type="button" id="fullscreen-toggle" class="station-button" aria-label="全螢幕" aria-pressed="false" title="全螢幕">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon fullscreen-enter"><path d="M9 4.5H4.5V9m10.5-4.5h4.5V9m0 6v4.5H15m-6 0H4.5V15"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon fullscreen-exit"><path d="M4.5 9H9V4.5m10.5 4.5H15V4.5m0 15V15h4.5M9 19.5V15H4.5"/></svg>
+        </button>
+      </div>
+      <p class="connection-note" id="connection-note" role="status" hidden></p>
+    </header>
+
+    <section class="player" id="replay-player" aria-label="群島回放播放器">
+      <div class="player-summary">
+        <div class="ticket" id="story-ticket" aria-hidden="true">
+          <svg viewBox="0 0 108 68">
+            <path class="ticket-back" d="M8 12 94 4a5 5 0 0 1 5.5 4.4l4.1 43.1a5 5 0 0 1-4.5 5.5l-86 8a5 5 0 0 1-5.5-4.5L3.5 17.5A5 5 0 0 1 8 12Z"/>
+            <path class="ticket-face" d="M9 9h89a5 5 0 0 1 5 5v12a7 7 0 0 0 0 14v12a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V40a7 7 0 0 0 0-14V14a5 5 0 0 1 5-5Z"/>
+            <path class="ticket-scratch" d="M77.5 13v40M14 43c10 6 21 5 29 1 8-4 11-11 21-12"/>
+            <circle class="ticket-sun" cx="61" cy="24" r="10"/>
+            <path class="ticket-plane" d="m61 20-4 8.9-15 7.2-2 10.1-3.6 1.7-1.2-8.6-6.1 2.9-2.3 5.3-2.5 1.2.3-6.2-4.9-3.4 2.5-1.2 5.5 1.3 6.4-3.1-6.3-6.7 3.6-1.7 9.2 5 14.7-7c3-1.4 4.8-1.7 5.7-1.5Z"/>
+            <path class="ticket-stub" d="M84 21h11m-11 5h7m-7 13h11m-11 5h8"/>
+          </svg>
+        </div>
+        <div class="player-story">
+          <p id="story-title" class="story-title">群島回放</p>
+          <p id="story-caption" class="story-caption" aria-live="polite">正在準備回放</p>
+          <p id="story-stage" class="story-stage" hidden><span id="story-site"></span><span id="story-action"></span></p>
+        </div>
+        <button type="button" id="activity-open" class="activity-button" aria-haspopup="dialog" aria-controls="activity-dialog" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon"><path d="M6 4.5h10.5L19 7v12.5H6zM9 9h6m-6 3.5h7m-7 3.5h5"/></svg>
+          活動紀錄
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon activity-chevron"><path d="m10 6 6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="player-controls">
+        <button type="button" id="play-toggle" class="play-button" aria-label="播放" title="播放" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon play-symbol"><path fill="currentColor" d="M9 5.7 18.4 12 9 18.3Z"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon pause-symbol"><path d="M9 6.8v10.4m6-10.4v10.4"/></svg>
+        </button>
+        <div class="timeline">
+          <div class="timeline-track" aria-hidden="true"><div id="timeline-chapters" class="timeline-chapters"></div></div>
+          <label class="visually-hidden" for="play-position">播放進度</label>
+          <input id="play-position" type="range" min="0" max="0" step="any" value="0" disabled>
+        </div>
+        <span class="play-time"><span id="play-elapsed">0:00</span><span class="time-divider">/</span><span id="play-duration">0:00</span></span>
+        <div class="speed-control">
+          <label class="visually-hidden" for="play-speed">播放速度</label>
+          <select id="play-speed" title="播放速度" disabled>
+            <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+          </select>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon"><path d="m7.5 10 4.5 4.5 4.5-4.5"/></svg>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="activity-dialog" class="station-dialog activity-dialog" aria-labelledby="activity-heading" aria-describedby="activity-note">
+    <div class="dialog-header">
+      <h2 id="activity-heading">活動紀錄</h2>
+      <form method="dialog"><button type="submit" class="station-button" aria-label="關閉活動紀錄" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon"><path d="m7 7 10 10M17 7 7 17"/></svg>
+      </button></form>
+    </div>
+    <p class="dialog-description" id="activity-title"></p>
+    <p class="activity-note" id="activity-note">時間是回放進度，島上動線為示意。</p>
+    <ol id="activity-list" class="activity-list"></ol>
+  </dialog>
+
+  <dialog id="info-dialog" class="station-dialog info-dialog" aria-labelledby="info-heading">
+    <div class="dialog-header">
+      <h2 id="info-heading">關於回放</h2>
+      <form method="dialog"><button type="submit" class="station-button" aria-label="關閉回放說明" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="station-icon"><path d="m7 7 10 10M17 7 7 17"/></svg>
+      </button></form>
+    </div>
+    <dl class="info-facts">
+      <dt>回放從哪裡來？</dt>
+      <dd>群島回放取自已完成的任務。標示「示範回放」時，居民的動作由固定規則代跑。<span id="info-demo" hidden>這趟旅程使用模擬機票與虛構點數。</span></dd>
+      <dt>畫面和紀錄有何不同？</dt>
+      <dd>活動紀錄是去識別後的公開摘要。島上動線用來示意任務過程。</dd>
+      <dt>什麼時候換一集？</dt>
+      <dd id="info-update">連線時會定期查看是否有新的已完成任務，播完再換場。暫時失聯時會重播上次的回放。</dd>
+    </dl>
+  </dialog>
+</body>
+</html>

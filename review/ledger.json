@@ -1,0 +1,41 @@
+[
+  {
+    "id": "P2",
+    "round": "02",
+    "by": "product",
+    "severity": "high",
+    "status": "fixed",
+    "title": "交回的報告可能少了正文",
+    "claim": "報告含重複的欄位或前後另有文字時，可能只收到部分內容，畫面卻顯示成功。",
+    "reproduction": "交辦報告，把同一欄寫兩次並填不同內容，再貼回。檢查收據和儲存的全文。",
+    "answer": "有歧義時讓人選擇全文，選擇前不結案。接入工具會說明為何不能交回，自動重試仍失敗就退回任務。",
+    "fix": "src/core/find-answer.mjs、kit/aeon.py、kit/runner.py",
+    "test": "test/paste-report.test.mjs：a report with a repeated field stays open until the person chooses the full text；kit/tests/test_reports_local.py"
+  },
+  {
+    "id": "C7",
+    "round": "02",
+    "by": "retest-4",
+    "severity": "medium",
+    "status": "fixed",
+    "title": "連線可能搶走正在手動回答的那一步",
+    "claim": "居民還沒開放活動時，手動取得文字後建立連線，有機會讓手動回答失效。",
+    "reproduction": "先替尚未開放活動的居民取出轉貼文字，再開啟連線。分別檢查貼回、關閉和逾時。",
+    "answer": "取出文字就保留這一步，重開不延長期限。完成、退出或逾時後，連線才能繼續，同時仍能服務其他居民。",
+    "fix": "src/core/life-hold.mjs、src/core/life-access.mjs、src/core/life-paste.mjs",
+    "test": "test/life-hold.test.mjs：closing a preview lets the connection in immediately；a preview has a fixed end even after reopening and changing the wait time"
+  },
+  {
+    "id": "K1",
+    "round": "02",
+    "by": "independent-comparison",
+    "severity": "high",
+    "status": "fixed",
+    "title": "採購比較把收到不同資料的兩組說成相同",
+    "claim": "即使沒有留下經歷，拿掉偏好的一組仍可能收到額外的生活段落和規則，報告卻說兩組內容一樣。",
+    "reproduction": "以只有匯入偏好的居民建立採購比較，對照預覽、連線任務、轉貼文字與報告。分別試升級前的比較、舊樣本與新樣本。",
+    "answer": "比較時也核對各組實際提供的生活資料。預覽和報告都標明多出的生活段落，舊比較保留當時的分組結果。",
+    "fix": "src/core/research.mjs、public/js/pages/resident-compare.mjs",
+    "test": "test/lab.test.mjs：no_preferences and baseline report the extra life section when neither receives any experience；a comparison made while imported preferences were still left in names the groups that really got the same"
+  }
+]

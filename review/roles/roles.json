@@ -1,0 +1,13 @@
+{
+  "access": { "access": "copy", "effort": "high", "schema": "findings", "minutes": 75 },
+  "connection": { "access": "copy", "effort": "high", "schema": "findings", "minutes": 60 },
+  "data": { "access": "copy", "effort": "high", "schema": "findings", "minutes": 75 },
+  "consistency": { "access": "copy", "effort": "high", "schema": "findings", "minutes": 60 },
+  "operations": { "access": "copy", "effort": "high", "schema": "findings", "minutes": 75 },
+  "product": { "access": "copy", "effort": "high", "schema": "findings", "minutes": 75 },
+  "upkeep": { "access": "copy", "effort": "high", "schema": "findings", "minutes": 60 },
+  "pages": { "access": "copy", "effort": "high", "schema": "findings", "minutes": 60 },
+  "retest": { "access": "copy", "effort": "high", "schema": "retest", "minutes": 45 },
+  "judge": { "access": "chat", "effort": "medium", "schema": "judge", "minutes": 6 },
+  "novice": { "access": "browser", "effort": "medium", "schema": "journey", "minutes": 45 }
+}

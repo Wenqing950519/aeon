@@ -1,6 +1,6 @@
 // Plots with axes: line and bar (grouped or stacked), each with a crosshair readout and a table view.
-import { hideReadout, legend, linePath, lineRuns, responsive, showReadout } from './charts.mjs';
-import { iconButton, table } from './components.mjs';
+import { hideReadout, legend, linePath, lineRuns, noteMark, responsive, showReadout, startAt } from './charts.mjs';
+import { iconButton, pager, table } from './components.mjs';
 import { fill, formatNumber, h, s } from './ui.mjs';
 
 const TOP = 22;
@@ -102,18 +102,19 @@ function drawStacks({ x, series }, box) {
 
 // A crosshair that snaps to the nearest position. Arrow keys move it, so the numbers do not depend on a mouse.
 function addCrosshair(node, plot, getBox) {
-  let current = plot.x.length - 1;
+  let current = startAt(plot.label, plot.x);
   let hair;
   const show = (index) => {
     const box = getBox();
     if (!box) return;
     current = Math.max(0, Math.min(plot.x.length - 1, index));
+    noteMark(plot.label, plot.x[current]);
     hair?.remove();
     hair = s('line.axis', { x1: box.xAt(current), x2: box.xAt(current), y1: TOP - 6, y2: box.base });
     node.firstChild.prepend(hair);
     const place = node.getBoundingClientRect();
     const title = [plot.xLabel, plot.x[current]].filter(isKnown).join(' ');
-    showReadout({ title, rows: plot.series.map(({ name, values, color }) => ({ label: name, value: values[current], color, line: plot.line })) }, place.left + box.xAt(current), place.top + TOP);
+    showReadout(node, { title, rows: plot.series.map(({ name, values, color }) => ({ label: name, value: values[current], color, line: plot.line })) }, place.left + box.xAt(current), place.top + TOP);
   };
   const hide = () => { hair?.remove(); hideReadout(); };
   node.tabIndex = 0;
@@ -124,9 +125,11 @@ function addCrosshair(node, plot, getBox) {
   node.addEventListener('pointerleave', hide);
   node.addEventListener('blur', hide);
   node.addEventListener('focus', () => node.matches(':focus-visible') && show(current));
-  node.addEventListener('keydown', ({ key }) => {
-    if (key === 'ArrowLeft') show(current - 1);
-    if (key === 'ArrowRight') show(current + 1);
+  node.addEventListener('keydown', (event) => {
+    const next = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: plot.x.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    show(next);
   });
 }
 
@@ -141,26 +144,39 @@ function plotNode(plot, draw) {
   return node;
 }
 
-const plotTable = ({ label, x, xLabel, series }) => table({
-  label,
-  rows: x.map((name, index) => ({ name, index })),
-  columns: [{ label: xLabel ?? '', cell: ({ name }) => name }, ...series.map(({ name, values }) => ({ label: name, number: true, cell: ({ index }) => formatNumber(values[index]) }))],
-});
+const PAGE = 50; // rows of numbers that are shown at once
 
-// The charts the admin switched to numbers, by label. They stay that way when their data changes.
-const asNumbers = new Set();
+function plotTable({ label, x, xLabel, series }, start, onMove) {
+  const from = start < x.length ? start : 0;
+  const rows = x.slice(from, from + PAGE).map((name, index) => ({ name, index: from + index }));
+  return [
+    x.length > PAGE && h('p.pager-row', null, pager({ from, shown: rows.length, total: x.length }, { size: PAGE, name: label, onMove })),
+    table({
+      label, rows,
+      columns: [{ label: xLabel ?? '', cell: ({ name }) => name }, ...series.map(({ name, values }) => ({ label: name, number: true, cell: ({ index }) => formatNumber(values[index]) }))],
+    }),
+  ];
+}
+
+// The charts the admin switched to numbers, by label, and the first row that is shown. They stay that way when their
+// data changes.
+const asNumbers = new Map();
 
 // Legend on the left, a switch to the exact numbers on the right.
 function withTable(plot, draw) {
   const body = h('div.scroll');
   const swap = h('span');
-  const flip = () => {
-    if (!asNumbers.delete(plot.label)) asNumbers.add(plot.label);
+  const turnTo = (from) => {
+    asNumbers.set(plot.label, from);
     show();
+  };
+  const flip = () => {
+    if (asNumbers.delete(plot.label)) show();
+    else turnTo(0);
   };
   const show = () => {
     const asTable = asNumbers.has(plot.label);
-    fill(body, asTable ? plotTable(plot) : plotNode(plot, draw));
+    fill(body, asTable ? plotTable(plot, asNumbers.get(plot.label), turnTo) : plotNode(plot, draw));
     fill(swap, iconButton(asTable ? 'chart' : 'table', asTable ? '看圖' : '看數字', { small: true, onclick: flip }));
   };
   show();

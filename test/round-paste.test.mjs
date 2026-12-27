@@ -1,0 +1,172 @@
+// A round decided by hand: one text for everybody who waits, one answer with everybody's decision.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { claimAll, openBase, runningWorld, world } from './helpers.mjs';
+
+const PASS = { kind: 'pass' };
+const buy = (quantity) => ({ kind: 'buy', quantity });
+
+async function round(t, count, input) {
+  const base = openBase(t);
+  const { id, residents } = await runningWorld(base, count, { template: 'harbor', ...input });
+  const copy = () => base.must('GET', `/api/worlds/${id}/prompt`);
+  const peopleOf = ({ people }) => people.map(({ task_id, step, memory_version, profile_version }) => ({ task_id, step, memory_version, profile_version }));
+  const send = (copied, answers, label) => base.admin('POST', `/api/worlds/${id}/paste`, { text: typeof answers === 'string' ? answers : JSON.stringify(answers), people: peopleOf(copied), ...(label && { ai_label: label }) });
+  const logged = (kind) => base.store.list('events', { where: { world_id: id, kind }, order: 'seq' });
+  return { base, id, residents, copy, send, logged };
+}
+
+test('one text and one answer decide a whole round, and every decision is on the record by itself', async (t) => {
+  const { base, id, residents, copy, send, logged } = await round(t, 3);
+  const copied = await copy();
+  assert.deepEqual([copied.kind, copied.left, copied.held, copied.people.map(({ seat, name }) => [seat, name])], ['turn', 0, 0, [['s01', '居民1'], ['s02', '居民2'], ['s03', '居民3']]]);
+  const { status, body } = await send(copied, { s01: buy(2), s02: PASS, s03: { ...buy(1), lesson: '早點買。' } }, '手機上的聊天 AI');
+  assert.equal(status, 200);
+  assert.deepEqual(body.results.map(({ name, accepted, answer }) => [name, accepted, answer.kind]), [['居民1', true, 'buy'], ['居民2', true, 'pass'], ['居民3', true, 'buy']]);
+  assert.equal(body.results[2].lesson.status, 'pending');
+  const now = await world(base, id);
+  assert.deepEqual([now.round, now.round_status, now.state.accounts.s01.balance], [2, 'collecting', 980]);
+  const decisions = await logged('decision');
+  assert.deepEqual(decisions.map(({ data }) => [data.resident_id, data.via, data.client, data.together, Boolean(data.memory_hash)]), residents.map((resident) => [resident, 'paste', '手機上的聊天 AI', 3, true]));
+  const checked = await base.must('POST', '/api/verify', await base.must('GET', `/api/worlds/${id}/export`));
+  assert.deepEqual([checked.ok, checked.confirmed], [true, true]);
+});
+
+test('what everybody sees stands there once, and what one of them knows only in that one\'s own part', async (t) => {
+  const { base, residents, copy, send } = await round(t, 3);
+  await base.must('POST', `/api/residents/${residents[1]}/memory/add`, { text: '船在清晨到港。' });
+  await send(await copy(), { s01: { kind: 'message', to: 's02', topic: 'help' }, s02: { kind: 'board', topic: 'ready' }, s03: { kind: 'message', to: 's01', topic: 'thanks' } });
+  const { prompt } = await copy();
+  const [common, ...own] = prompt.split(/^# 第 \d 位：/m);
+  assert.equal(own.length, 3);
+  for (const part of ['這回合全部居民合計最多能買 3 單位', '公告欄最近的內容', '### 買貨']) assert.equal(prompt.split(part).length, 2, part);
+  assert.match(common, /別人那一段才有的事，他不知道/);
+  assert.ok(own[1].includes('船在清晨到港。') && own[1].includes('私下告訴你：求助') && own[0].includes('私下告訴你：道謝'));
+  assert.ok(!common.includes('船在清晨到港。') && !common.includes('私下告訴你') && !own[0].includes('求助') && !own[2].includes('求助'));
+  assert.ok(!/aeon_|Bearer|agent\/v1|undefined|null|\[object/.test(prompt));
+});
+
+test('a decision that cannot be used leaves only its own resident waiting', async (t) => {
+  const { base, id, copy, send, logged } = await round(t, 3);
+  const copied = await copy();
+  const { body } = await send(copied, { s01: buy(2), s02: buy(500) });
+  assert.deepEqual(body.results.map(({ accepted }) => accepted), [true, false, false]);
+  assert.match(body.results[1].message, /數量.*1 到 64/);
+  assert.match(body.results[2].message, /沒有寫到這一位/);
+  assert.deepEqual([(await world(base, id)).round, (await logged('decision')).length], [1, 1]);
+  const next = await copy();
+  assert.deepEqual(next.people.map(({ seat }) => seat), ['s02', 's03']);
+  // The first answer again, now complete: the one that counted already counts once.
+  const again = await send(copied, { s01: buy(2), s02: PASS, s03: PASS });
+  assert.deepEqual(again.body.results.map(({ accepted, replayed }) => [accepted, replayed]), [[true, true], [true, false], [true, false]]);
+  assert.deepEqual([(await world(base, id)).round, (await logged('decision')).length], [2, 3]);
+});
+
+test('an answer by names is understood, and one that decides for nobody is refused', async (t) => {
+  const { copy, send, logged } = await round(t, 2);
+  assert.equal((await send(await copy(), '兩位都先觀察。')).body.error.code, 'no_answer_found');
+  assert.equal((await send(await copy(), { kind: 'buy', quantity: 1 })).body.error.code, 'no_answer_found');
+  assert.equal((await logged('decision')).length, 0);
+  const { body } = await send(await copy(), `好的！\n\`\`\`json\n${JSON.stringify({ 居民1: PASS, 居民2: buy(1) }, null, 2)}\n\`\`\``);
+  assert.deepEqual(body.results.map(({ accepted }) => accepted), [true, true]);
+});
+
+test('a resident an AI is working on is left to that AI', async (t) => {
+  const { base, id, residents, copy, send } = await round(t, 3);
+  const early = await copy();
+  const [{ key, taskId }] = await claimAll(base, residents.slice(0, 1), id);
+  const copied = await copy();
+  assert.deepEqual([copied.held, copied.people.map(({ seat }) => seat)], [1, ['s02', 's03']]);
+  const { body } = await send(early, { s01: PASS, s02: PASS, s03: PASS });
+  assert.deepEqual(body.results.map(({ accepted }) => accepted), [false, true, true]);
+  assert.match(body.results[0].message, /另一個 AI 處理中/);
+  assert.equal((await world(base, id)).round, 1);
+  assert.equal((await base.agent(key, 'act', { task_id: taskId, action: buy(1) })).status, 200);
+  assert.equal((await world(base, id)).round, 2);
+});
+
+test('the record keeps the memory each resident had when the text was copied', async (t) => {
+  const { base, residents, copy, send, logged } = await round(t, 2);
+  const copied = await copy();
+  const { memory: { version_id: later } } = await base.must('POST', `/api/residents/${residents[0]}/memory/add`, { text: '後來才知道的事。' });
+  await send(copied, { s01: PASS, s02: PASS });
+  const [first] = await logged('decision');
+  assert.equal(first.data.memory_version, copied.people[0].memory_version);
+  assert.notEqual(first.data.memory_version, later);
+  const { packet } = await base.must('GET', `/api/tasks/${copied.people[0].task_id}`);
+  assert.deepEqual(packet.you.memory.items, []);
+});
+
+test('a large round goes in portions, and a round is settled only when the last portion is in', async (t) => {
+  const { base, id, copy, send } = await round(t, 30);
+  const sizes = [];
+  for (const settled of [false, false, true]) {
+    const copied = await copy();
+    sizes.push([copied.people.length, copied.left]);
+    const { body } = await send(copied, Object.fromEntries(copied.people.map(({ seat }) => [seat, buy(1)])));
+    assert.ok(body.results.every(({ accepted }) => accepted));
+    assert.equal((await world(base, id)).round, settled ? 2 : 1);
+  }
+  assert.deepEqual(sizes, [[12, 18], [12, 6], [6, 0]]);
+});
+
+test('with a host the same place carries everybody, then the host', async (t) => {
+  const { base, id, copy, send, logged } = await round(t, 3, { template: 'freeform', config: { setting: '停電的車站。' } });
+  await send(await copy(), { s01: { kind: 'intent', do: '找手電筒。', say: '有人在嗎？' }, s02: { kind: 'intent', do: '敲敲門。', say: '小聲點。', to: 's01' }, s03: PASS });
+  const host = await copy();
+  assert.deepEqual([host.kind, host.people.length], ['host', 1]);
+  assert.match(host.prompt, /你是這個世界的主持人/);
+  const { body } = await send(host, { public: '燈亮了。' });
+  assert.deepEqual([body.results[0].accepted, body.results[0].done], [true, true]);
+  assert.equal((await world(base, id)).round, 2);
+  assert.equal((await logged('ruling'))[0].data.ruling.public, '燈亮了。');
+  const parts = (await copy()).prompt.split(/^# 第 \d 位：/m);
+  assert.deepEqual(parts.map((part) => part.includes('居民1（`s01`）說：有人在嗎？')), [true, false, false, false]);
+  assert.deepEqual(parts.map((part) => part.includes('小聲點。')), [false, true, true, false]);
+});
+
+test('everybody can do the shopping in the same two texts', async (t) => {
+  const { base, id, copy, send, logged } = await round(t, 3, { template: 'procurement' });
+  const look = { steps: [{ kind: 'catalog', category: 'cloud' }] };
+  const rest = { steps: [{ kind: 'quote', offer_id: 'cloud-a', quantity: 1 }, { kind: 'commit', quote_id: 'last', confirm: true }, { kind: 'finish', note: '買到了。' }], lesson: '先看型錄。' };
+  const first = await copy();
+  assert.ok(!first.prompt.includes('cloud-a'));
+  const looked = await send(first, { s01: { ...look, lesson: '太早' }, s02: look, s03: look });
+  assert.deepEqual(looked.body.results.map(({ accepted, done, steps }) => [accepted, done, steps.length]), [[true, false, 1], [true, false, 1], [true, false, 1]]);
+  assert.deepEqual([looked.body.results[0].lesson, /還沒做完/.test(looked.body.results[0].lesson_note)], [null, true]);
+  const again = await send(first, { s01: look, s02: look, s03: look });
+  assert.deepEqual(again.body.results.map(({ replayed }) => replayed), [true, true, true]);
+  const { body } = await send(await copy(), { s01: rest, s02: rest, s03: { steps: [{ kind: 'finish', note: '太貴。' }] } });
+  assert.deepEqual(body.results.map(({ done, lesson }) => [done, lesson?.status ?? null]), [[true, 'pending'], [true, 'pending'], [true, null]]);
+  assert.equal((await world(base, id)).status, 'finished');
+  assert.deepEqual((await logged('step')).map(({ data }) => data.together), Array(10).fill(3));
+  assert.equal((await base.must('POST', '/api/verify', await base.must('GET', `/api/worlds/${id}/export`))).confirmed, true);
+});
+
+test('a round sent again after a lost reply is told as it was the first time, for everybody in it', async (t) => {
+  const { base, copy, send } = await round(t, 2, { template: 'procurement' });
+  const answers = {
+    s01: { steps: [{ kind: 'quote', offer_id: 'cloud-a', quantity: 1 }, { kind: 'commit', quote_id: 'last', confirm: true }, { kind: 'finish', note: '買到了。' }], lesson: '先問價錢。' },
+    s02: { steps: [{ kind: 'commit', quote_id: 'q-9', confirm: true }, { kind: 'finish', note: '不買。' }] },
+  };
+  const copied = await copy();
+  const first = (await send(copied, answers)).body.results;
+  assert.match(first[1].message, /^商店沒有接受第 1 步：找不到這個編號，請先看型錄或重新問價錢。後面 1 步沒有做/);
+  const again = (await send(copied, answers)).body.results;
+  const BEFORE = '這份回答之前就收下了。';
+  assert.deepEqual(again, [{ ...first[0], replayed: true, message: `${BEFORE}這件任務做完了。` }, { ...first[1], replayed: true, message: BEFORE + first[1].message }]);
+  assert.deepEqual([first[0].lesson.status, first[1].refused, await base.store.count('lessons')], ['pending', true, 1]);
+});
+
+test('nobody waits, nothing to carry; and an answer reaches only tasks of its own world', async (t) => {
+  const { base, id, copy } = await round(t, 2);
+  const { people } = await copy();
+  const other = await runningWorld(base, 2, { template: 'harbor' });
+  const strangers = people.map(({ task_id }) => ({ task_id }));
+  assert.equal((await base.admin('POST', `/api/worlds/${other.id}/paste`, { text: '{"s01":{"kind":"pass"},"s02":{"kind":"pass"}}', people: strangers })).status, 404);
+  assert.equal((await base.admin('POST', `/api/worlds/${other.id}/paste`, { text: '{"kind":"pass"}', people: strangers.slice(0, 1) })).status, 404);
+  assert.equal((await base.admin('POST', `/api/worlds/${id}/paste`, { text: '{}', people: [] })).status, 422);
+  await base.must('POST', `/api/worlds/${id}/finish`);
+  const { people: nobody, prompt } = await copy();
+  assert.deepEqual([nobody, prompt], [[], null]);
+});

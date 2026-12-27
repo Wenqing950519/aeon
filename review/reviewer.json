@@ -1,0 +1,63 @@
+{
+  "about": "怎麼呼叫紅隊用的工具。換一個工具只需要改這個檔案，scripts/review.mjs 不認得任何廠商。",
+  "name": "Codex CLI",
+  "program": "{LOCALAPPDATA}/OpenAI/Codex/bin/*/codex.exe",
+  "version": ["--version"],
+  "start": ["exec", "-C", "{folder}"],
+  "follow": ["exec", "resume"],
+  "form": ["--output-schema", "{schema}"],
+  "always": [
+    "--ignore-user-config", "--skip-git-repo-check", "--json",
+    "-c", "model_reasoning_effort=\"{effort}\"",
+    "-c", "windows.sandbox=\"elevated\"",
+    "-c", "web_search=\"disabled\"",
+    "--disable", "apps", "--disable", "plugins", "--disable", "remote_plugin", "--disable", "memories", "--disable", "hooks",
+    "--disable", "browser_use", "--disable", "browser_use_external", "--disable", "browser_use_full_cdp_access", "--disable", "computer_use", "--disable", "in_app_browser",
+    "--disable", "image_generation", "--disable", "multi_agent", "--disable", "multi_agent_v2", "--disable", "skill_search", "--disable", "tool_suggest", "--disable", "skill_mcp_dependency_install"
+  ],
+  "save": ["-o", "{answer}"],
+  "stream": { "browser": ["item.completed", "agent_message", "text"] },
+  "access": {
+    "copy": ["-c", "sandbox_mode=\"workspace-write\""],
+    "chat": ["-c", "sandbox_mode=\"read-only\"", "--disable", "shell_tool", "--disable", "unified_exec"],
+    "guest": ["-c", "sandbox_mode=\"workspace-write\"", "-c", "skills.include_instructions=false"],
+    "tools": [
+      "-c", "sandbox_mode=\"read-only\"", "-c", "skills.include_instructions=false", "-c", "mcp_servers.aeon.url={mcp_url}", "-c", "mcp_servers.aeon.http_headers={mcp_headers}",
+      "-c", "mcp_servers.aeon.default_tools_approval_mode=\"approve\""
+    ],
+    "browser": [
+      "--ephemeral", "-c", "sandbox_mode=\"read-only\"", "--disable", "shell_tool", "--disable", "unified_exec",
+      "-c", "mcp_servers.browser.command={browser_program}",
+      "-c", "mcp_servers.browser.args=[\"mcp\", \"--tools\", \"core,tabs\"]",
+      "-c", "mcp_servers.browser.env={browser_env}",
+      "-c", "mcp_servers.browser.disabled_tools=[\"agent_browser_eval\", \"agent_browser_close\", \"agent_browser_read\", \"agent_browser_tools_profiles\"]",
+      "-c", "mcp_servers.browser.default_tools_approval_mode=\"approve\""
+    ]
+  },
+  "thread": "{thread}",
+  "stdin": "-",
+  "events": { "thread": ["thread.started", "thread_id"], "usage": ["turn.completed", "usage"], "refusal": ["error", "message"] },
+  "browser": {
+    "program": "{APPDATA}/npm/node_modules/agent-browser/bin/agent-browser-win32-x64.exe",
+    "engine": "{LOCALAPPDATA}/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe",
+    "drawing": "vk_swiftshader_icd.json",
+    "open": [["open", "{url}"], ["set", "viewport", "1366", "768"], ["tab", "new", "{chat}"], ["set", "viewport", "1366", "768"], ["tab", "t1"]],
+    "close": ["close"],
+    "env": {
+      "AGENT_BROWSER_NAMESPACE": "aeon-{name}",
+      "AGENT_BROWSER_SESSION": "{name}",
+      "TEMP": "{temp}",
+      "TMP": "{temp}",
+      "AGENT_BROWSER_ALLOWED_DOMAINS": "127.0.0.1",
+      "AGENT_BROWSER_IDLE_TIMEOUT_MS": "600000",
+      "AGENT_BROWSER_EXECUTABLE_PATH": "{engine}",
+      "AGENT_BROWSER_ARGS": "--disable-gpu",
+      "AGENT_BROWSER_SCREENSHOT_DIR": "{shots}",
+      "AGENT_BROWSER_DOWNLOAD_PATH": "{downloads}",
+      "VK_DRIVER_FILES": "{drawing}",
+      "VK_ICD_FILENAMES": "{drawing}",
+      "VK_LOADER_LAYERS_DISABLE": "~implicit~",
+      "DISABLE_LAYER_NV_OPTIMUS_1": "1"
+    }
+  }
+}

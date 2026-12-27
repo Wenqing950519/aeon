@@ -1,26 +1,32 @@
 // Starts the interface: routes, the refresh loop, and what each page receives as ctx. See public/README.md.
 import './secure.mjs';
-import { api, isAbort, onWholePageRefusal } from './api.mjs';
-import { nameOf } from './brand.mjs';
+import { api, isAbort, onWholePageRefusal, shared } from './api.mjs';
+import { tabTitle } from './brand.mjs';
 import { emptyState, errorState } from './components.mjs';
-import { createRegion } from './live.mjs';
-import { runAction } from './overlay.mjs';
+import { letGo } from './focus.mjs';
+import { noteVisit } from './last-visit.mjs';
+import { createRegion, createRegions, inOrder } from './live.mjs';
+import { coverPage, hidePage, runAction, tellWhatWaits } from './overlay.mjs';
+import { createPace } from './pace.mjs';
 import { pages } from './pages/index.mjs';
-import { readSession } from './session.mjs';
+import { matchRoute, readAddress, writeAddress } from './route.mjs';
+import { openEntry, rememberPlace, returnToPlace, scrollWithKeysAndWheel } from './scrolling.mjs';
+import { isSignedIn, leaveWithOtherTabs, readSession, usesSignIn } from './session.mjs';
 import { createShell } from './shell.mjs';
 import { signInScreen } from './sign-in.mjs';
+import { followStops } from './stops.mjs';
 import { loadStyles } from './styles.mjs';
 import { applyTheme } from './theme.mjs';
 import { fill, h, refreshTimes } from './ui.mjs';
 
-const REFRESH_EVERY = 4000;
 const HOME = '/overview';
-const TEXT = { missing: '找不到這一頁。', home: '回到總覽', unsafe: '這個網址沒有加密，請改用 https 開頭的網址打開。', safe: '打開 https 網址' };
+const FIRST_OF_GROUP = ['alerts', 'connect'];
+const TEXT = { missing: '找不到這一頁。', home: '回到首頁', back: (name) => `回到${name}`, unsafe: '這個網址沒有加密，請改用 https 開頭的網址打開。', safe: '打開 https 網址' };
 
 let overview = null;
 let current = null;
-let timer = null;
 let pageTitle = '';
+let hasShown = false;
 let isOpen = false; // False while the sign-in screen stands in front: then nothing asks for data.
 
 const badges = {
@@ -31,36 +37,25 @@ const badges = {
 
 applyTheme();
 const root = document.querySelector('#app');
+const pace = createPace({ everything: refreshPage, numbers: readNumbers });
+const refreshAll = pace.now;
 const shell = createShell({
-  links: pages.filter(({ nav }) => nav).map(({ id, route, nav }) => ({ id, href: `#${route}`, ...nav, badge: badges[id] })),
+  links: pages.filter(({ nav }) => nav).map(({ id, route, nav }) => ({ id, href: `#${route}`, ...nav, badge: badges[id], startsGroup: FIRST_OF_GROUP.includes(id) })),
   refresh: refreshAll,
 });
 
-function match(route, path) {
-  const wanted = route.split('/');
-  const given = path.split('/');
-  if (wanted.length !== given.length) return null;
-  const params = {};
-  for (const [index, part] of wanted.entries()) {
-    if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(given[index]);
-    else if (part !== given[index]) return null;
-  }
-  return params;
-}
+const emptyPage = (title, { href, label }) => emptyState({ isAlone: true, title, action: h('a.btn', { href }, label) });
+const wayHome = { href: `#${HOME}`, label: TEXT.home };
 
-function readAddress() {
-  const [path, search] = (location.hash.slice(1).replace(/^\/$/, '') || HOME).split('?');
-  return { path, query: Object.fromEntries(new URLSearchParams(search)) };
+// From one thing back to the list it is in, which can be the same page.
+function wayBack(page, params) {
+  const list = Object.keys(params).length > 0 && (pages.find(({ id }) => id === page.parent) ?? page);
+  return list ? { href: `#${list.route}`, label: TEXT.back(list.title) } : wayHome;
 }
-
-const address = (path, query = {}) => {
-  const search = new URLSearchParams(Object.entries(query).filter(([, value]) => value != null && value !== ''));
-  return `#${path}${search.size ? `?${search}` : ''}`;
-};
 
 function createContext(page, params, query) {
   const leave = new AbortController();
-  const regions = new Set();
+  const regions = createRegions();
   return {
     params,
     query,
@@ -71,49 +66,76 @@ function createContext(page, params, query) {
     get overview() { return overview; },
     readOverview: async () => overview ?? api.get('/overview'),
     refresh: refreshAll,
-    go: (path, next) => { location.hash = address(path, next); },
+    go: (path, next) => { location.hash = writeAddress(path, next); },
     setQuery(changes) {
       Object.assign(query, changes);
-      history.replaceState(null, '', address(readAddress().path, query));
+      history.replaceState(history.state, '', writeAddress(readAddress(location.hash).path, query));
     },
     setTitle(title) { pageTitle = title; showTitle(); },
     live(options) {
-      const region = createRegion(options);
-      regions.add(region);
-      region.refresh();
+      const region = createRegion({ gone: (error) => emptyPage(error.message, wayBack(page, params)), ...options });
+      regions.add(region, region.refresh());
       return region.node;
     },
-    async act(node, work, options) {
-      const result = await runAction(node, work, options);
-      if (result) await refreshAll();
+    // The page shows the new state before the message says so: 「恢復了」 never stands beside 「暫停中」.
+    act: (node, work, options) => runAction(node, async () => {
+      const result = await work();
+      await refreshAll();
       return result;
-    },
+    }, options),
   };
 }
 
 function showTitle() {
-  document.title = [pageTitle, nameOf(overview?.aeon)].filter(Boolean).join(' - ');
+  document.title = tabTitle(pageTitle, overview);
 }
 
-async function refreshAll() {
-  clearTimeout(timer);
-  if (!isOpen) return;
+// An answer from before a command must not undo what the page has shown since. Resolves to false when a later one counts.
+const takeTurn = inOrder();
+async function readOverview() {
+  const isLate = takeTurn();
   try {
-    overview = await api.get('/overview');
-    shell.update(overview);
-    showTitle();
+    const answer = await api.get('/overview');
+    if (isLate()) return false;
+    overview = answer;
+  } catch (error) {
+    if (isLate()) return false;
+    throw error;
+  }
+  showTitle();
+  return true;
+}
+
+// Nobody sees the page. Its title still says from afar whether something waits.
+async function readNumbers() {
+  try {
+    await readOverview();
+  } catch (error) {
+    if (!error.code) throw error;
+  }
+}
+
+let newest; // the refresh that was asked for last
+function refreshPage() {
+  newest = readEverything();
+  return newest;
+}
+
+async function readEverything() {
+  try {
+    if (!await readOverview()) return await newest;
+    noteVisit();
     refreshTimes();
     if (current) {
       const { page, ctx } = current;
-      await Promise.all([...ctx.regions].map((region) => region.refresh()));
+      const isInTouch = await ctx.regions.refresh();
+      if (!isInTouch && !ctx.signal.aborted) return shell.unreachable();
       if (!ctx.signal.aborted) await page.refresh?.(ctx);
     }
+    shell.update(overview);
   } catch (error) {
     if (!error.code) throw error;
     shell.unreachable();
-  } finally {
-    clearTimeout(timer);
-    if (!document.hidden) timer = setTimeout(refreshAll, REFRESH_EVERY);
   }
 }
 
@@ -121,38 +143,48 @@ async function refreshAll() {
 function findPage(path) {
   for (const page of pages) {
     for (const route of [page.route, ...(page.also ?? [])]) {
-      const params = match(route, path);
+      const params = matchRoute(route, path);
       if (params) return { page, params };
     }
   }
   return null;
 }
 
+// An address that leads to no page.
+const nowhere = { params: {}, page: { title: '', render: () => emptyPage(TEXT.missing, wayHome) } };
+
+// Whoever pressed a link that is no longer there goes on from the top of the new page. A page that has just been opened
+// is walked through from the very beginning.
+async function settle(ctx, { entry, wasOpen, isFirst }) {
+  shell.sheet.scrollTop = 0;
+  if (!isFirst && document.activeElement === document.body) shell.sheet.focus({ preventScroll: true });
+  if (!wasOpen) return;
+  await ctx.regions.firstAnswers();
+  if (!ctx.signal.aborted && shell.sheet.scrollTop === 0) returnToPlace(entry, shell.sheet);
+}
+
 async function showPage() {
   if (!isOpen) return;
+  if (current) rememberPlace(current.place.entry, shell.sheet);
+  const place = { ...openEntry(), isFirst: !hasShown };
+  hasShown = true;
   current?.ctx.leave.abort();
-  const { path, query } = readAddress();
-  const found = findPage(path);
-  if (!found) {
-    current = null;
-    shell.select(null);
-    fill(shell.sheet, emptyState({ page: true, title: TEXT.missing, action: h('a.btn', { href: `#${HOME}` }, TEXT.home) }));
-    return;
-  }
-  const { page, params } = found;
+  const { path, query } = readAddress(location.hash);
+  const { page, params } = findPage(path) ?? nowhere;
   const ctx = createContext(page, params, query);
-  current = { page, ctx };
+  current = { page, ctx, place };
   shell.select(page.nav ? page.id : page.parent);
   ctx.setTitle(page.title);
   try {
     await loadStyles(page.styles);
     const content = await page.render(ctx);
     if (ctx.signal.aborted) return;
-    fill(shell.sheet, content);
-    shell.sheet.scrollTop = 0;
+    shell.sheet.replaceChildren(content);
+    letGo();
+    await settle(ctx, place);
   } catch (error) {
     if (isAbort(error) || ctx.signal.aborted) return;
-    fill(shell.sheet, errorState(error, showPage));
+    fill(shell.sheet, error.code === 'not_found' ? emptyPage(error.message, wayBack(page, params)) : errorState(error, showPage));
     if (!error.code) throw error;
   }
 }
@@ -166,37 +198,78 @@ function showSignIn(session) {
   screen.focus();
 }
 
-function closeDashboard() {
+// The session ran out while somebody was at work. The page is covered as it is, so that the same admin signs in, here or
+// in another tab, and goes on with what was half written. When nobody comes back for a while, nothing of it stays.
+// Until then it is out of sight, but whoever opens the browser's tools for developers can read it. Ten minutes of that are
+// the price for not losing the work of somebody who was writing.
+const COVERED_FOR = 10 * 60_000;
+async function coverUntilSignedIn() {
+  const session = await readSession();
+  if (session.signed_in) return;
+  const late = setTimeout(() => location.reload(), COVERED_FOR);
+  const back = new AbortController();
+  const title = pageTitle;
+  const address = location.hash;
+  overview = null;
   isOpen = false;
-  clearTimeout(timer);
-  current?.ctx.leave.abort();
-  for (const dialog of document.querySelectorAll('dialog')) dialog.close();
+  await new Promise((resolve) => {
+    const screen = signInScreen(session, resolve, { isBack: true });
+    back.signal.addEventListener('abort', coverPage(screen.title, screen.node));
+    document.addEventListener('visibilitychange', async () => { if (!document.hidden && await isSignedIn()) resolve(); }, { signal: back.signal });
+    pageTitle = screen.title;
+    showTitle();
+    screen.focus();
+  });
+  clearTimeout(late);
+  back.abort();
+  isOpen = true;
+  pageTitle = title;
+  showTitle();
+  if (location.hash !== address) showPage();
 }
 
-// The session ended while the dashboard was open.
-async function askToSignIn() {
-  if (!isOpen) return;
-  closeDashboard();
-  showSignIn(await readSession());
+// Somebody signed out or changed the password, perhaps because this computer is no longer in their hands.
+async function startAfresh() {
+  if (await isSignedIn()) return; // The new password was set in this browser, a moment ago.
+  location.reload();
+  await new Promise(() => {});
 }
+
+// Every request that was refused waits for the same person.
+const askToSignIn = shared(coverUntilSignedIn);
 
 function askForHttps() {
-  closeDashboard();
+  isOpen = false;
+  pace.stop();
+  current?.ctx.leave.abort();
+  for (const dialog of document.querySelectorAll('dialog')) dialog.close();
   const address = location.href.replace(/^http:/, 'https:');
-  fill(root, emptyState({ page: true, title: TEXT.unsafe, action: h('a.btn', { href: address }, TEXT.safe) }));
+  fill(root, emptyState({ isAlone: true, title: TEXT.unsafe, action: h('a.btn', { href: address }, TEXT.safe) }));
+  return new Promise(() => {});
 }
 
 async function openDashboard() {
   isOpen = true;
   fill(root, shell.node);
   shell.start();
-  await refreshAll();
+  followStops();
+  await pace.start();
   await showPage();
+  tellWhatWaits();
 }
 
-onWholePageRefusal({ sign_in_needed: askToSignIn, https_needed: askForHttps });
+onWholePageRefusal({ sign_in_needed: askToSignIn, signed_out: shared(startAfresh), https_needed: askForHttps });
+leaveWithOtherTabs();
 const session = await readSession();
 if (session.signed_in) await openDashboard();
 else showSignIn(session);
 addEventListener('hashchange', showPage);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAll(); });
+// The browser may keep this page while another one is open in its tab, and bring it back as it was, perhaps long after
+// somebody signed out. It is kept hidden, and shown again once AEON says that the session still holds.
+addEventListener('pagehide', () => hidePage(true));
+addEventListener('pageshow', async ({ persisted }) => {
+  if (!persisted) return;
+  if (usesSignIn() && !await isSignedIn()) location.reload();
+  else hidePage(false);
+});
+scrollWithKeysAndWheel();

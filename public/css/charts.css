@@ -42,14 +42,6 @@
 .rank-bar i { height: 12px; width: calc(var(--v) * (100% - 72px)); min-width: 2px; border-radius: 0 4px 4px 0; background: var(--c); }
 .rank-bar i.is-zero { background: var(--line-2); }
 
-/* Heat grid: one hue, light to dark */
-.heat { display: grid; gap: 2px; font-size: var(--text-xs); color: var(--ink-3); }
-.heat span { align-self: center; }
-.heat .heat-col { text-align: center; font-family: var(--font-num); }
-.heat i { height: 22px; border-radius: 3px; background: color-mix(in oklab, var(--tone) calc(12% + var(--v) * 88%), var(--surface)); }
-.heat i.is-zero { background: var(--sunk); }
-.heat i.is-unknown { background: none; box-shadow: inset 0 0 0 1px var(--line); }
-
 /* Track: the rounds of one world. Played rounds are stacked columns, the rest are open slots. */
 .track { display: flex; align-items: flex-end; gap: 3px; height: var(--h, 34px); }
 .track-slot { position: relative; display: flex; flex-direction: column-reverse; gap: 1px; flex: 1 1 0; max-width: 28px; height: 100%; border-bottom: 2px solid var(--line-2); }

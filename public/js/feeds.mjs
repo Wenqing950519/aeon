@@ -1,8 +1,10 @@
-// Activity logs, kept in memory and extended: each call only asks for what is new since the last one.
+// The activity log of a world, kept in memory and extended: each call only asks for what is new since the last one.
+// A log can be long, so only those of the worlds that were opened last stay here.
 import { api } from './api.mjs';
 
 const PAGE = 500;
-const feeds = new Map();
+const KEPT = 4;
+const feeds = new Map(); // the one that was asked for last comes last
 
 async function extend(feed, path) {
   let more = true;
@@ -16,18 +18,13 @@ async function extend(feed, path) {
   return { events: feed.events, people: feed.people };
 }
 
+// Resolves to { events (oldest first), people: { code: { resident_id, name } } }.
 // Two callers at once share one request, so no entry is ever added twice.
-async function readFeed(path, stamp = null) {
-  if (!feeds.has(path)) feeds.set(path, { events: [], people: {}, last: 0, pending: null, stamp: null });
-  const feed = feeds.get(path);
-  if (stamp && feed.stamp === stamp) return { events: feed.events, people: feed.people };
-  feed.stamp = stamp;
-  feed.pending ??= extend(feed, path).finally(() => { feed.pending = null; });
+export function worldActivity(id) {
+  const feed = feeds.get(id) ?? { events: [], people: {}, last: 0, pending: null };
+  feeds.delete(id);
+  feeds.set(id, feed);
+  if (feeds.size > KEPT) feeds.delete(feeds.keys().next().value);
+  feed.pending ??= extend(feed, `/worlds/${id}/events`).finally(() => { feed.pending = null; });
   return feed.pending;
 }
-
-// All resolve to { events (oldest first), people: { code: { resident_id, name } } }.
-export const worldActivity = (id) => readFeed(`/worlds/${id}/events`);
-// For lists of worlds: the log of a world that stands still is only read again after something changed.
-export const worldLog = ({ id, status, updated_at: at }) => readFeed(`/worlds/${id}/events`, status === 'running' ? null : `${status} ${at}`);
-export const aeonActivity = () => readFeed('/aeon/events');

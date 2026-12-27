@@ -4,22 +4,23 @@ import { brandMark, nameOf } from './brand.mjs';
 import { button, iconButton, mark } from './components.mjs';
 import { openForm, textField } from './forms.mjs';
 import { icon } from './icons.mjs';
-import { runAction } from './overlay.mjs';
+import { resumeAeon } from './pages/standstill.mjs';
 import { isDark, toggleTheme } from './theme.mjs';
-import { fill, h, timeAgo } from './ui.mjs';
+import { fill, formatDate, h, timeAgo } from './ui.mjs';
 
 const TEXT = {
   nav: '主選單',
+  skip: '跳到主要內容',
   connecting: '連線中',
-  running: '運作中',
+  running: '紀元已連線',
   paused: '全部暫停中',
   unreachable: '連不上紀元，正在重新連線',
   attention: (count) => `${count} 件事等你處理`,
   pause: '全部暫停',
   resume: '恢復運作',
-  resumed: '紀元恢復運作了。',
   pauseTitle: '要暫停整個紀元嗎？',
-  pauseHelp: '所有 AI 會立刻停下。處理到一半的任務會放回去，恢復後可以重新領取。',
+  pauseHelp: '所有居民和世界都會停下來，AI 手上的任務放回去等。做完的都留著，按「恢復運作」就能接著走。',
+  pauseOne: '只想停一個世界，或只讓一位居民停下來，到他們自己的頁面去停就好。',
   help: '使用說明',
   reason: '原因',
   toLight: '換成淺色畫面',
@@ -38,13 +39,9 @@ function openPause(refresh) {
     title: TEXT.pauseTitle,
     width: 440,
     action: TEXT.pause,
-    fields: [h('p.soft', null, TEXT.pauseHelp), textField({ name: 'reason', label: TEXT.reason, optional: true, max: 200 })],
+    fields: [h('p', null, TEXT.pauseHelp), h('p.soft.small', null, TEXT.pauseOne), textField({ name: 'reason', label: TEXT.reason, optional: true, max: 200 })],
     onSubmit: async (values) => { await api.post('/aeon/pause', values); await refresh(); },
   });
-}
-
-async function resume(node, refresh) {
-  if (await runAction(node, () => api.post('/aeon/resume'), { done: TEXT.resumed })) await refresh();
 }
 
 function themeButton() {
@@ -54,17 +51,21 @@ function themeButton() {
   return holder;
 }
 
-// links: [{ id, href, label, icon, badge?: (counts) => { value, title, urgent } | null }]
+// links: [{ id, href, label, icon, startsGroup, badge?: (counts) => { value, title, urgent } | null }]
 export function createShell({ links, refresh }) {
   const brand = h('a.brand', { href: '#/overview' });
-  const state = h('div.system-state.row');
-  const attention = h('a.btn.btn-quiet', { href: '#/overview' });
+  const said = h('span.row', { role: 'status' }); // read aloud, so it changes only when there is something new to say
+  const since = h('span.quiet.small');
+  const stamp = h('span.small.quiet.sync-time');
+  const state = h('div.system-state.row', null, said, since, stamp);
+  const attention = h('a.btn.btn-quiet', { href: '#/overview?see=waiting' });
   const control = h('span');
   const bar = h('header.topbar', null, brand, state, attention, iconButton('help', TEXT.help, { onclick: () => { location.hash = '#/guide'; } }), themeButton(), control);
   const badges = new Map(links.map(({ id }) => [id, h('span.num')]));
-  const anchors = new Map(links.map((link) => [link.id, h('a', { href: link.href, title: link.label }, icon(link.icon), h('span', null, link.label), badges.get(link.id))]));
+  const anchors = new Map(links.map((link) => [link.id, h(link.startsGroup ? 'a.starts-group' : 'a', { href: link.href, title: link.label }, icon(link.icon), h('span', null, link.label), badges.get(link.id))]));
   const sheet = h('main.sheet', { tabindex: -1 });
-  const node = h('div.shell', null, bar, h('nav.sidebar', { 'aria-label': TEXT.nav }, h('div.nav', null, [...anchors.values()])), sheet);
+  let synced = null;
+  const node = h('div.shell', null, h('button.skip.btn', { type: 'button', onclick: () => sheet.focus() }, TEXT.skip), bar, h('nav.sidebar', { 'aria-label': TEXT.nav }, h('div.nav', null, [...anchors.values()])), sheet);
 
   // Drawn again only when the name changed, so the logo does not flicker on every refresh.
   function showBrand(aeon) {
@@ -75,7 +76,14 @@ export function createShell({ links, refresh }) {
   }
 
   function showState(name, aeon) {
-    fill(state, mark(MARKS[name]), name === 'paused' && [h('span.clip.soft', null, aeon.reason), h('span.quiet.small', null, timeAgo(aeon.at))]);
+    const reason = name === 'paused' ? aeon.reason : '';
+    if (said.dataset.says !== name + reason) fill(said, mark(MARKS[name]), reason && h('span.clip.soft', null, reason));
+    said.dataset.says = name + reason;
+    fill(since, name === 'paused' && timeAgo(aeon.at));
+    const text = synced ? `上次同步 ${formatDate(synced)}` : '';
+    fill(stamp, text);
+    stamp.title = text;
+    state.classList.toggle('is-offline', name === 'unreachable');
     bar.classList.toggle('is-paused', name === 'paused');
   }
 
@@ -93,8 +101,8 @@ export function createShell({ links, refresh }) {
     if (control.dataset.paused === String(paused)) return;
     control.dataset.paused = String(paused);
     fill(control, paused
-      ? button(TEXT.resume, { icon: 'start', variant: 'primary', onclick: (target) => resume(target, refresh) })
-      : button(TEXT.pause, { icon: 'pause', onclick: () => openPause(refresh) }));
+      ? button(TEXT.resume, { icon: 'start', variant: 'primary', onclick: (target) => resumeAeon({ api, refresh }, target) })
+      : button(TEXT.pause, { icon: 'pause', variant: 'quiet', onclick: () => openPause(refresh) }));
   }
 
   return {
@@ -104,17 +112,19 @@ export function createShell({ links, refresh }) {
       for (const [key, anchor] of anchors) {
         if (key === id) anchor.setAttribute('aria-current', 'page');
         else anchor.removeAttribute('aria-current');
+        if (key === id && matchMedia('(max-width: 700px)').matches) anchor.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     },
-    update({ aeon, counts, attention: waiting }) {
+    update({ aeon, counts, needs_you: waiting }) {
+      synced = new Date().toISOString();
       showBrand(aeon);
       showState(aeon.paused ? 'paused' : 'running', aeon);
       showControl(aeon.paused);
       showBadges(counts);
-      attention.hidden = waiting.length === 0;
-      fill(attention, TEXT.attention(waiting.length));
+      attention.hidden = waiting === 0;
+      fill(attention, TEXT.attention(waiting));
     },
     unreachable: () => showState('unreachable'),
-    start: () => { attention.hidden = true; showState('connecting'); },
+    start: () => { synced = null; attention.hidden = true; showState('connecting'); },
   };
 }

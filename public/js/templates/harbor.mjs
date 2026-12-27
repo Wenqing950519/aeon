@@ -138,10 +138,14 @@ function residentTable(items, people) {
 function summaryLine(items, supply, next) {
   const { summary } = TEXT;
   const add = (read) => items.reduce((sum, row) => sum + (read(row) ?? 0), 0);
-  const list = (label, names) => names.length > 0 && h('span', null, `${label}：`, names.join('、'));
+  const list = (label, names) => {
+    if (!names.length) return null;
+    if (names.length <= 5) return h('span', null, `${label}：`, names.join('、'));
+    return h('details', null, h('summary', null, `${label} ${formatNumber(names.length)} 位`), h('span', null, names.join('、')));
+  };
   const named = (chosen) => chosen.map(({ who }) => who.name);
   const count = (label, value) => h('span', null, label, ' ', h('strong.num', null, formatNumber(value)));
-  return h('p.board-summary', null,
+  return h('div.board-summary', null,
     count(summary.supply, supply), count(summary.demand, add(({ action }) => action?.quantity)),
     items.some(({ isSettled }) => isSettled) && count(summary.filled, add(({ result }) => result?.fill?.quantity)),
     list(summary.waiting, named(items.filter((row) => row.isAwake && !row.action && !row.isSettled))),
@@ -161,8 +165,8 @@ function residentPanel(ctx, rounds) {
     const isLast = round === latest && items.some(({ isSettled }) => isSettled) && world.status !== 'finished';
     const next = isLast ? detail.board.next_to_act.map(({ name }) => name) : [];
     const step = (name, label, target, isPossible) => {
-      const node = iconButton(name, label, { small: true, onclick: () => show(target) });
-      node.disabled = !isPossible;
+      const node = iconButton(name, label, { small: true, onclick: () => isPossible && show(target) });
+      if (!isPossible) node.setAttribute('aria-disabled', 'true'); // not disabled: the keyboard would be lost on the first round
       return node;
     };
     fill(region, panel({

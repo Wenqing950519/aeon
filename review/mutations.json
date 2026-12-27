@@ -1,0 +1,1354 @@
+{
+  "about": "故意改錯的規則，一條一個。用 node scripts/review.mjs mutate 在暫時的副本裡逐條改錯，看測試會不會發現。這份清單由藍隊自己寫、自己跑，不是獨立紅隊的檢驗。",
+  "mutations": [
+    {
+      "id": "connection-expires",
+      "rule": "過期的連線不能再用",
+      "file": "src/core/keys.mjs",
+      "find": "return key.expires_at <= isoTime(now) ? 'expired' : null;",
+      "replace": "return null;",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "connection-taken-back",
+      "rule": "停用的連線不能再用",
+      "file": "src/core/keys.mjs",
+      "find": "if (key.revoked_at) return 'revoked';",
+      "replace": "",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "taken-back-frees-task",
+      "rule": "停用一條連線之後，它手上的任務要讓別人接得到",
+      "file": "src/core/keys.mjs",
+      "find": "tx.updateAny('tasks', { claimed_by: id, status: 'claimed' }, { status: 'open', claimed_by: null, lease_until: null, updated_at: tx.at });",
+      "replace": "",
+      "tests": [
+        "test/agent.test.mjs",
+        "test/guards.test.mjs"
+      ]
+    },
+    {
+      "id": "taken-back-frees-resident",
+      "rule": "停用一條連線之後，它正在陪的居民要放開",
+      "file": "src/core/keys.mjs",
+      "find": "releaseLife(tx, { owner: id });",
+      "replace": "",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "moved-connection-ends-old",
+      "rule": "連線搬到別的地方之後，原本那一份就不能用",
+      "file": "src/core/keys.mjs",
+      "find": "{ ...columns, last_seen: null, pauses: null }",
+      "replace": "{ ...columns, hash: key.hash, last_seen: null, pauses: null }",
+      "tests": [
+        "test/key-codes.test.mjs"
+      ]
+    },
+    {
+      "id": "code-used-once",
+      "rule": "一次性代碼只能用一次",
+      "file": "src/core/keys.mjs",
+      "find": "{ code_salt: null, last_seen: tx.at, last_client: client ?? key.last_client,",
+      "replace": "{ last_seen: tx.at, last_client: client ?? key.last_client,",
+      "tests": [
+        "test/key-codes.test.mjs"
+      ]
+    },
+    {
+      "id": "scope-world",
+      "rule": "只給一個世界的連線，碰不到別的世界",
+      "file": "src/core/keys.mjs",
+      "find": "world: (key, task) => task.world_id === key.world_id,",
+      "replace": "world: () => true,",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "scope-resident",
+      "rule": "只扮演一位居民的連線，碰不到別人的任務",
+      "file": "src/core/keys.mjs",
+      "find": "resident: (key, task) => task.kind !== 'host' && task.resident_id === key.resident_id && ",
+      "replace": "resident: (key, task) => task.kind !== 'host' && ",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "scope-resident-in-world",
+      "rule": "限定「某位居民在某個世界」的連線，碰不到他在別的世界的任務",
+      "file": "src/core/keys.mjs",
+      "find": "task.resident_id === key.resident_id && (!key.world_id || task.world_id === key.world_id),",
+      "replace": "task.resident_id === key.resident_id,",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "scope-host",
+      "rule": "主持人的連線不能替居民做決定",
+      "file": "src/core/keys.mjs",
+      "find": "host: (key, task) => task.kind === 'host' && ",
+      "replace": "host: (key, task) => ",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "scope-assignment",
+      "rule": "只做交辦任務的連線不能替居民做決定",
+      "file": "src/core/keys.mjs",
+      "find": "assignment: (key, task) => task.kind === 'assignment',",
+      "replace": "assignment: () => true,",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "study-stays-apart",
+      "rule": "一般的連線拿不到研究裡的任務",
+      "file": "src/core/keys.mjs",
+      "find": "if (isStudy(task.world_id) && task.world_id !== key.world_id) return false;",
+      "replace": "",
+      "tests": [
+        "test/lab.test.mjs",
+        "test/eras.test.mjs"
+      ]
+    },
+    {
+      "id": "request-limit",
+      "rule": "同一條連線一分鐘內問太多次就先擋下",
+      "file": "src/core/keys.mjs",
+      "find": "if (!enabled || count <= threshold) return",
+      "replace": "if (!enabled || count > 0) return",
+      "tests": [
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "code-three-days",
+      "rule": "一次性代碼三天後失效",
+      "file": "src/core/key-codes.mjs",
+      "find": "const CODE_DAYS = 3;",
+      "replace": "const CODE_DAYS = 30;",
+      "tests": [
+        "test/key-codes.test.mjs"
+      ]
+    },
+    {
+      "id": "code-ends-with-connection",
+      "rule": "代碼不會比連線本身活得久",
+      "file": "src/core/key-codes.mjs",
+      "find": "code_until: until < expiresAt ? until : expiresAt,",
+      "replace": "code_until: until,",
+      "tests": [
+        "test/key-codes.test.mjs"
+      ]
+    },
+    {
+      "id": "code-expiry-checked",
+      "rule": "過期的代碼不能再換",
+      "file": "src/core/key-codes.mjs",
+      "find": "return key.code_until <= isoTime(now) ? 'expired' : 'waiting';",
+      "replace": "return 'waiting';",
+      "tests": [
+        "test/key-codes.test.mjs"
+      ]
+    },
+    {
+      "id": "scope-daily-life",
+      "rule": "限定幾位居民的連線，不能去陪別人",
+      "file": "src/core/life-scope.mjs",
+      "find": "if ((key.resident_id && key.resident_id !== id) || (group && !group.includes(id))) refuse();",
+      "replace": "",
+      "tests": [
+        "test/life-scope.test.mjs"
+      ]
+    },
+    {
+      "id": "scope-checked-on-answer",
+      "rule": "交回任務時也要檢查這條連線管不管得到",
+      "file": "src/core/agent.mjs",
+      "find": "if (!keyCovers(key, task)) return refuseScope(tx, key, task);",
+      "replace": "",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "scope-checked-on-take",
+      "rule": "領任務時只拿得到這條連線管得到的",
+      "file": "src/core/agent.mjs",
+      "find": "if (unavailable.has(task.world_id) || !keyCovers(key, task)) continue;",
+      "replace": "if (unavailable.has(task.world_id)) continue;",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "one-task-at-a-time",
+      "rule": "一條連線一次只拿一件任務",
+      "file": "src/core/agent.mjs",
+      "find": "const held = await heldBy(tx.store, key);",
+      "replace": "const held = null;",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "only-holder-answers",
+      "rule": "只有領走任務的那條連線可以交回",
+      "file": "src/core/agent.mjs",
+      "find": "if (task.status === 'claimed' && task.claimed_by === key.id) return;",
+      "replace": "if (task.status === 'claimed') return;",
+      "tests": [
+        "test/agent.test.mjs",
+        "test/guards.test.mjs"
+      ]
+    },
+    {
+      "id": "lesson-by-doer",
+      "rule": "只有交回任務的連線可以說居民學到了什麼",
+      "file": "src/core/agent.mjs",
+      "find": "if (task.status !== 'done' || task.done_by !== key.id) throw new AeonError('not_claimed');",
+      "replace": "",
+      "tests": [
+        "test/residents.test.mjs"
+      ]
+    },
+    {
+      "id": "paused-world",
+      "rule": "世界暫停時，它的任務不能領也不能交",
+      "file": "src/core/agent.mjs",
+      "find": "if (world.status === 'paused') throw new AeonError('world_paused');",
+      "replace": "",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "refused-again-and-again",
+      "rule": "同一回合一直被退回，要提醒管理員",
+      "file": "src/core/agent.mjs",
+      "find": "if (count >= threshold) {",
+      "replace": "if (count > threshold) {",
+      "tests": [
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "everything-paused",
+      "rule": "全部暫停時，AI 不能領任務也不能交",
+      "file": "src/core/settings.mjs",
+      "find": "if (row?.value.paused) throw new AeonError('aeon_paused');",
+      "replace": "",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "pause-in-between",
+      "rule": "動作做到一半時按下暫停，那個動作就不能算數",
+      "file": "src/core/settings.mjs",
+      "find": "if (row) tx.require('settings', { key: 'aeon', value: row.value });\n  else tx.require('settings', { key: 'aeon' }, 0);",
+      "replace": "",
+      "tests": [
+        "test/guards.test.mjs"
+      ]
+    },
+    {
+      "id": "memory-limit-range",
+      "rule": "每位居民最多設到 200 條記憶",
+      "file": "src/core/settings.mjs",
+      "find": "memory_limit: { min: 5, max: 200 },",
+      "replace": "memory_limit: { min: 5, max: 500 },",
+      "tests": [
+        "test/http.test.mjs"
+      ]
+    },
+    {
+      "id": "pause-lets-go",
+      "rule": "全部暫停時，正在陪居民的 AI 要放開",
+      "file": "src/core/alerts.mjs",
+      "find": "releaseLife(tx, {});",
+      "replace": "",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "critical-stops-world",
+      "rule": "出現嚴重警示，那個世界要馬上停下來",
+      "file": "src/core/alerts.mjs",
+      "find": "if (enabled && world.status === 'running') pauseWorldNow(tx, world, SYSTEM, `嚴重警示：${summary}`);",
+      "replace": "",
+      "tests": [
+        "test/alerts.test.mjs",
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "critical-switch",
+      "rule": "管理員關掉「嚴重警示時自動暫停」之後就不自動暫停",
+      "file": "src/core/alerts.mjs",
+      "find": "if (enabled && world.status === 'running') pauseWorldNow",
+      "replace": "if (world.status === 'running') pauseWorldNow",
+      "tests": [
+        "test/alerts.test.mjs",
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "critical-left-alone",
+      "rule": "嚴重警示太久沒有人處理，整個紀元要停下來",
+      "file": "src/core/alerts.mjs",
+      "find": "created_at: { lte: isoTime(now - limit * 60_000) }",
+      "replace": "created_at: { lte: '' }",
+      "tests": [
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "critical-one-by-one",
+      "rule": "嚴重警示要一則一則看過，不能一次全部處理掉",
+      "file": "src/core/alerts.mjs",
+      "find": "if (chosen.some(({ status, severity }) => status === 'open' && severity === 'critical')) throw new AeonError('critical_alone');",
+      "replace": "",
+      "tests": [
+        "test/alert-lists.test.mjs"
+      ]
+    },
+    {
+      "id": "alert-switch",
+      "rule": "關掉的提醒就不再出現",
+      "file": "src/core/alerts.mjs",
+      "find": "if (known && !(await readRuleSwitches(tx.store))[rule].enabled) return null;",
+      "replace": "",
+      "tests": [
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "resume-after-critical",
+      "rule": "還有嚴重警示沒處理，整個紀元不能恢復",
+      "file": "src/core/aeon.mjs",
+      "find": "if ((await openCriticals(tx.store)).length) throw new AeonError('unacked_critical');",
+      "replace": "",
+      "tests": [
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "overdue-task-returns",
+      "rule": "沒有在時間內交回的任務要回到佇列",
+      "file": "src/core/tasks.mjs",
+      "find": "where: { status: 'claimed', lease_until: { lte: at } }",
+      "replace": "where: { status: 'claimed', lease_until: { lte: '' } }",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "overdue-alert",
+      "rule": "一直沒有人交回的任務要提醒管理員",
+      "file": "src/core/tasks.mjs",
+      "find": "if (expiries >= threshold) {",
+      "replace": "if (expiries > threshold) {",
+      "tests": [
+        "test/agent.test.mjs",
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "cancelled-by-hand",
+      "rule": "取消的交辦任務不屬於任何人，也沒有期限",
+      "file": "src/core/tasks.mjs",
+      "find": "{ status: 'cancelled', claimed_by: null, lease_until: null, updated_at: tx.at }",
+      "replace": "{ status: 'cancelled', updated_at: tx.at }",
+      "tests": [
+        "test/queue.test.mjs"
+      ]
+    },
+    {
+      "id": "cancelled-by-ending",
+      "rule": "世界結束時沒交的任務不屬於任何人，也沒有期限",
+      "file": "src/core/engine.mjs",
+      "find": "{ status: 'cancelled', claimed_by: null, lease_until: null, updated_at: tx.at }",
+      "replace": "{ status: 'cancelled', updated_at: tx.at }",
+      "tests": [
+        "test/queue.test.mjs"
+      ]
+    },
+    {
+      "id": "round-limit",
+      "rule": "跑完說好的回合數就停下來",
+      "file": "src/core/engine.mjs",
+      "find": "if (world.round >= world.limits.max_rounds) return reachLimit(tx, world);",
+      "replace": "if (world.round > world.limits.max_rounds) return reachLimit(tx, world);",
+      "tests": [
+        "test/worlds.test.mjs",
+        "test/world-rounds.test.mjs"
+      ]
+    },
+    {
+      "id": "wait-for-the-last",
+      "rule": "還有人沒交時，回合不會自己結算",
+      "file": "src/core/engine.mjs",
+      "find": "if (!waiting) await roundCollected(tx, world, { decisions: { ...(await",
+      "replace": "if (waiting < 2) await roundCollected(tx, world, { decisions: { ...(await",
+      "tests": [
+        "test/worlds.test.mjs",
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "same-words-again",
+      "rule": "連續三回合說一樣的話要提醒管理員",
+      "file": "src/core/engine.mjs",
+      "find": "if (before.length < threshold - 1 ||",
+      "replace": "if (before.length < threshold ||",
+      "tests": [
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "settle-needs-everybody",
+      "rule": "還有人沒交，按「結算」要先說是誰",
+      "file": "src/core/worlds.mjs",
+      "find": "if (missing.length && !force) {",
+      "replace": "if (missing.length > 1 && !force) {",
+      "tests": [
+        "test/worlds.test.mjs"
+      ]
+    },
+    {
+      "id": "settle-not-while-hosting",
+      "rule": "正在等主持人時不能跳過他直接結算",
+      "file": "src/core/worlds.mjs",
+      "find": "if (world.round_status === 'hosting') throw new AeonError('host_pending');",
+      "replace": "",
+      "tests": [
+        "test/worlds.test.mjs"
+      ]
+    },
+    {
+      "id": "ruling-only-when-due",
+      "rule": "沒有輪到主持人的時候不能寫下結果",
+      "file": "src/core/worlds.mjs",
+      "find": "if (world.round_status !== 'hosting') throw new AeonError('no_ruling_due');",
+      "replace": "",
+      "tests": [
+        "test/worlds.test.mjs"
+      ]
+    },
+    {
+      "id": "go-on-needs-more-rounds",
+      "rule": "回合數用完的世界，要給更大的數字才能繼續",
+      "file": "src/core/worlds.mjs",
+      "find": "if (maxRounds < world.round || (wasAtLimit && maxRounds === world.round)) throw new AeonError('limit_not_raised');",
+      "replace": "",
+      "tests": [
+        "test/worlds.test.mjs"
+      ]
+    },
+    {
+      "id": "rounds-not-below-played",
+      "rule": "回合數不能改得比已經跑過的還少",
+      "file": "src/core/worlds.mjs",
+      "find": "min: Math.max(1, world.round)",
+      "replace": "min: 1",
+      "tests": [
+        "test/world-rounds.test.mjs"
+      ]
+    },
+    {
+      "id": "world-resume-after-critical",
+      "rule": "世界的嚴重警示還沒處理，不能繼續",
+      "file": "src/core/worlds.mjs",
+      "find": "if ((await openCriticals(tx.store, { world_id: id })).length) throw new AeonError('unacked_critical');",
+      "replace": "",
+      "tests": [
+        "test/alerts.test.mjs",
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "pause-reason-goes",
+      "rule": "世界繼續之後，不再留著上次暫停的原因",
+      "file": "src/core/worlds.mjs",
+      "find": "world.pause_reason = null;",
+      "replace": "",
+      "tests": [
+        "test/worlds.test.mjs"
+      ]
+    },
+    {
+      "id": "frozen-memory",
+      "rule": "「固定記憶」的世界一直用開始那一刻的記憶",
+      "file": "src/core/worlds.mjs",
+      "find": "tx.update('seats', { world_id: id, seat }, { memory_version: version });",
+      "replace": "",
+      "tests": [
+        "test/residents.test.mjs",
+        "test/worlds.test.mjs"
+      ]
+    },
+    {
+      "id": "market-supply",
+      "rule": "市集賣出的東西不會比供貨多",
+      "file": "src/templates/harbor.mjs",
+      "find": "const quantity = Math.min(remaining, wanted(seat));",
+      "replace": "const quantity = wanted(seat);",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "market-takes-turns",
+      "rule": "東西不夠時，每回合輪流由不同的人先買",
+      "file": "src/templates/harbor.mjs",
+      "find": "const offset = state.last_round % seats.length;",
+      "replace": "const offset = 0;",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "market-money",
+      "rule": "點數不夠就不能買",
+      "file": "src/templates/harbor.mjs",
+      "find": "if (action.quantity * PRICE <= balance) return null;",
+      "replace": "if (action.quantity * PRICE <= balance + PRICE) return null;",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "market-pays",
+      "rule": "買到多少就付多少",
+      "file": "src/templates/harbor.mjs",
+      "find": "state.accounts[seat].balance -= fill.paid;",
+      "replace": "",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "market-owner",
+      "rule": "不在自己手上的東西不能改",
+      "file": "src/templates/harbor.mjs",
+      "find": "if (object && object.owner !== seat) return",
+      "replace": "if (object && !object.owner) return",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "shop-budget",
+      "rule": "超過剩下的預算就買不成",
+      "file": "src/templates/procurement.mjs",
+      "find": "if (found.total > desk.budget) throw new ShopError('budget_exceeded', 'insufficient simulated credits');",
+      "replace": "",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "shop-last-moment",
+      "rule": "報價到最後一刻都還有效",
+      "file": "src/templates/procurement.mjs",
+      "find": "if (tick > found.expires_tick) throw",
+      "replace": "if (tick >= found.expires_tick) throw",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "shop-quote-ends",
+      "rule": "過期的報價不能再用",
+      "file": "src/templates/procurement.mjs",
+      "find": "if (tick > found.expires_tick) throw new ShopError('quote_expired', 'request a fresh quote');",
+      "replace": "",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "shop-step-limit",
+      "rule": "每位居民的步數用完就結束",
+      "file": "src/templates/procurement.mjs",
+      "find": "else if (desk.steps >= state.max_steps) desk.done = 'step_limit';",
+      "replace": "else if (desk.steps > state.max_steps) desk.done = 'step_limit';",
+      "tests": [
+        "test/agent.test.mjs"
+      ]
+    },
+    {
+      "id": "shop-pays",
+      "rule": "買了就從預算扣掉",
+      "file": "src/templates/procurement.mjs",
+      "find": "desk.budget -= found.total;",
+      "replace": "",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "shop-confirm",
+      "rule": "沒有確認就不算下單",
+      "file": "src/templates/procurement.mjs",
+      "find": "if (confirm !== true) throw new ShopError('confirmation_required', 'explicit simulated confirmation required');",
+      "replace": "",
+      "tests": [
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "whisper",
+      "rule": "私下說的話只有說的人和聽的人看得到",
+      "file": "src/templates/freeform.mjs",
+      "find": "messages: state.messages.filter((message) => message.to === null || message.to === seat || message.from === seat).slice(-RECENT_MESSAGES),",
+      "replace": "messages: state.messages.slice(-RECENT_MESSAGES),",
+      "tests": [
+        "test/worlds.test.mjs",
+        "test/large-templates.test.mjs"
+      ]
+    },
+    {
+      "id": "own-outcome",
+      "rule": "主持人只告訴某個人的事，別人看不到",
+      "file": "src/templates/freeform.mjs",
+      "find": "your_outcomes: state.outcomes[seat].slice(-RECENT_ROUNDS),",
+      "replace": "your_outcomes: Object.values(state.outcomes).flat().slice(-RECENT_ROUNDS),",
+      "tests": [
+        "test/worlds.test.mjs",
+        "test/large-templates.test.mjs"
+      ]
+    },
+    {
+      "id": "world-notes",
+      "rule": "主持人寫的世界筆記要留到下一回合",
+      "file": "src/templates/freeform.mjs",
+      "find": "if (ruling.notes) state.notes = ruling.notes;",
+      "replace": "",
+      "tests": [
+        "test/worlds.test.mjs",
+        "test/templates.test.mjs"
+      ]
+    },
+    {
+      "id": "memory-limit",
+      "rule": "記憶滿了就不能再加",
+      "file": "src/core/memory.mjs",
+      "find": "if (items.length <= limit) return;",
+      "replace": "if (items.length <= limit + 1) return;",
+      "tests": [
+        "test/memory.test.mjs"
+      ]
+    },
+    {
+      "id": "list-from-which-memory",
+      "rule": "整份改寫記憶時，如果中間有人改過就不能蓋掉",
+      "file": "src/core/residents.mjs",
+      "find": "if (readText(input, 'base', { max: 40 }) !== resident.head_version) throw new AeonError('memory_changed');",
+      "replace": "readText(input, 'base', { max: 40 });",
+      "tests": [
+        "test/memory.test.mjs"
+      ]
+    },
+    {
+      "id": "item-seen-by-person",
+      "rule": "改一條記憶時，別人剛改過的新內容不會被蓋掉",
+      "file": "src/core/residents.mjs",
+      "find": "if (!sameValue(seen.items.find((entry) => entry.id === id) ?? null, item)) throw new AeonError('memory_changed');",
+      "replace": "",
+      "tests": [
+        "test/memory.test.mjs"
+      ]
+    },
+    {
+      "id": "reworded-keeps-date",
+      "rule": "改寫一條記憶時，保留當初學到的日期",
+      "file": "src/core/residents.mjs",
+      "find": "added: known?.added ?? at,",
+      "replace": "added: at,",
+      "tests": [
+        "test/memory.test.mjs"
+      ]
+    },
+    {
+      "id": "reworded-keeps-importance",
+      "rule": "只改文字時，重要程度不變",
+      "file": "src/core/residents.mjs",
+      "find": "fallback: known?.importance ?? 5 }),",
+      "replace": "fallback: 5 }),",
+      "tests": [
+        "test/memory.test.mjs"
+      ]
+    },
+    {
+      "id": "reworded-keeps-kind",
+      "rule": "只改文字時，種類不變",
+      "file": "src/core/residents.mjs",
+      "find": "known?.kind ?? 'lesson'),",
+      "replace": "'lesson'),",
+      "tests": [
+        "test/memory.test.mjs"
+      ]
+    },
+    {
+      "id": "name-length",
+      "rule": "居民的名字最多 40 個字",
+      "file": "src/core/residents.mjs",
+      "find": "name: readText(input, 'name', { max: 40 }),",
+      "replace": "name: readText(input, 'name', { max: 60 }),",
+      "tests": [
+        "test/residents.test.mjs"
+      ]
+    },
+    {
+      "id": "name-length-later",
+      "rule": "之後改名也最多 40 個字",
+      "file": "src/core/residents.mjs",
+      "find": "name: readText(input, 'name', { max: 40, fallback: before.name }),",
+      "replace": "name: readText(input, 'name', { max: 60, fallback: before.name }),",
+      "tests": [
+        "test/residents.test.mjs"
+      ]
+    },
+    {
+      "id": "retired-not-mid-world",
+      "rule": "還在世界裡的居民不能退休",
+      "file": "src/core/residents.mjs",
+      "find": "status: { ne: 'finished' } })) throw new AeonError('resident_busy');",
+      "replace": "status: { ne: 'finished' } })) return;",
+      "tests": [
+        "test/guards.test.mjs",
+        "test/worlds.test.mjs",
+        "test/residents.test.mjs"
+      ]
+    },
+    {
+      "id": "cancelled-by-retiring",
+      "rule": "居民退休後，他沒做的任務不屬於任何人，也沒有期限",
+      "file": "src/core/residents.mjs",
+      "find": "{ status: 'cancelled', claimed_by: null, lease_until: null, updated_at: tx.at }",
+      "replace": "{ status: 'cancelled', updated_at: tx.at }",
+      "tests": [
+        "test/queue.test.mjs"
+      ]
+    },
+    {
+      "id": "approve-only-when-asked",
+      "rule": "沒有打開自動通過的居民，心得都要等人看",
+      "file": "src/core/lessons.mjs",
+      "find": "const automatic = resident.auto_approve && ",
+      "replace": "const automatic = ",
+      "tests": [
+        "test/residents.test.mjs"
+      ]
+    },
+    {
+      "id": "approve-not-suspicious",
+      "rule": "可疑的心得一定要等人看",
+      "file": "src/core/lessons.mjs",
+      "find": "resident.auto_approve && !flags.length && ",
+      "replace": "resident.auto_approve && ",
+      "tests": [
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "approve-not-long",
+      "rule": "太長的心得一定要等人看",
+      "file": "src/core/lessons.mjs",
+      "find": "!flags.length && lengthOf(text) <= MAX_AUTOMATIC && ",
+      "replace": "!flags.length && ",
+      "tests": [
+        "test/alerts.test.mjs"
+      ]
+    },
+    {
+      "id": "approve-not-when-full",
+      "rule": "記憶滿了，新的心得要留著等人看",
+      "file": "src/core/lessons.mjs",
+      "find": "&& items.length < limit",
+      "replace": "&& items.length <= limit",
+      "tests": [
+        "test/residents.test.mjs"
+      ]
+    },
+    {
+      "id": "approve-not-from-web",
+      "rule": "從網頁看來的心得一定要等人看",
+      "file": "src/core/lessons.mjs",
+      "find": "\n    && (!task.life || task.life.verification === 'offline');",
+      "replace": ";",
+      "tests": [
+        "test/life-learning.test.mjs"
+      ]
+    },
+    {
+      "id": "three-lessons",
+      "rule": "一件任務最多帶回三條心得",
+      "file": "src/core/lessons.mjs",
+      "find": "const MAX_PER_TASK = 3;",
+      "replace": "const MAX_PER_TASK = 4;",
+      "tests": [
+        "test/guards.test.mjs",
+        "test/residents.test.mjs"
+      ]
+    },
+    {
+      "id": "reviewed-once",
+      "rule": "別人已經審過的心得，沒看到結果的人不能蓋過去",
+      "file": "src/core/lessons.mjs",
+      "find": "if (lesson.status !== seen) throw new AeonError('lesson_reviewed', lesson);",
+      "replace": "",
+      "tests": [
+        "test/lessons.test.mjs"
+      ]
+    },
+    {
+      "id": "second-click",
+      "rule": "同一個按鈕按兩次，只算一次",
+      "file": "src/core/lessons.mjs",
+      "find": "if (saysTheSame(lesson, { decision, text, note })) return;",
+      "replace": "",
+      "tests": [
+        "test/lessons.test.mjs"
+      ]
+    },
+    {
+      "id": "together-not-suspicious",
+      "rule": "一次通過很多條時，可疑的要留下來單獨看",
+      "file": "src/core/lessons.mjs",
+      "find": "...leave(suspicious, new AeonError('lesson_alone')), ",
+      "replace": "",
+      "tests": [
+        "test/lessons.test.mjs"
+      ]
+    },
+    {
+      "id": "together-as-many-as-fit",
+      "rule": "一次通過很多條時，只放得下多少就通過多少",
+      "file": "src/core/lessons.mjs",
+      "find": "const fitting = plain.slice(0, Math.max(0, limit - items.length));",
+      "replace": "const fitting = plain;",
+      "tests": [
+        "test/lessons.test.mjs"
+      ]
+    },
+    {
+      "id": "tidy-seen-by-person",
+      "rule": "採用整理好的清單時，如果記憶剛被改過要先再看一次",
+      "file": "src/core/tidy.mjs",
+      "find": "if (base && base !== resident.head_version) throw new AeonError('memory_changed');",
+      "replace": "",
+      "tests": [
+        "test/tidy.test.mjs"
+      ]
+    },
+    {
+      "id": "tidy-used-once",
+      "rule": "同一份整理好的清單只能採用一次",
+      "file": "src/core/tidy.mjs",
+      "find": "if (task.review === 'used') throw new AeonError('memory_used');",
+      "replace": "",
+      "tests": [
+        "test/tidy.test.mjs"
+      ]
+    },
+    {
+      "id": "tidy-keeps-later",
+      "rule": "整理期間才學到的事，採用清單後還在",
+      "file": "src/core/tidy.mjs",
+      "find": "...leaving.filter(({ id }) => keep.includes(id)), ...later];",
+      "replace": "...leaving.filter(({ id }) => keep.includes(id))];",
+      "tests": [
+        "test/tidy.test.mjs"
+      ]
+    },
+    {
+      "id": "tidy-newer-waits",
+      "rule": "較新的整理清單不會因為採用舊的就被丟掉",
+      "file": "src/core/tidy.mjs",
+      "find": "if (madeFrom(other) <= madeFrom(used)) ",
+      "replace": "",
+      "tests": [
+        "test/tidy.test.mjs"
+      ]
+    },
+    {
+      "id": "study-without-learning",
+      "rule": "不讓學習的研究副本，記憶不會變",
+      "file": "src/core/identity.mjs",
+      "find": "if (!branch?.learning) throw new AeonError('learning_off');",
+      "replace": "",
+      "tests": [
+        "test/lab.test.mjs"
+      ]
+    },
+    {
+      "id": "one-step-open",
+      "rule": "上一步還沒有結果，不能開始下一步",
+      "file": "src/core/life-prepare.mjs",
+      "find": "if (life.pending_id) throw new AeonError('life_pending');",
+      "replace": "",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "step-costs-one",
+      "rule": "每做一步，居民的步數少一",
+      "file": "src/core/life-prepare.mjs",
+      "find": "remaining: life.remaining + credit - 1,",
+      "replace": "remaining: life.remaining + credit,",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "connection-steps",
+      "rule": "一條連線的步數用完就停",
+      "file": "src/core/life-prepare.mjs",
+      "find": "if (!key || (key.step_limit != null && key.steps_used >= key.step_limit)) throw new AeonError('budget_end', { connection: true });",
+      "replace": "",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "visit-steps",
+      "rule": "這一次說好的步數用完就停",
+      "file": "src/core/life-prepare.mjs",
+      "find": "|| !session || session.used >= session.step_limit) throw",
+      "replace": "|| !session) throw",
+      "tests": [
+        "test/life.test.mjs",
+        "test/eras.test.mjs"
+      ]
+    },
+    {
+      "id": "resident-steps",
+      "rule": "居民的步數用完就停",
+      "file": "src/core/life-prepare.mjs",
+      "find": "(!remaining && !continuous) || !session",
+      "replace": "!session",
+      "tests": [
+        "test/life.test.mjs",
+        "test/life-learning.test.mjs"
+      ]
+    },
+    {
+      "id": "late-visitor",
+      "rule": "時間到了還沒交回的 AI，不能再替居民存東西",
+      "file": "src/core/life-access.mjs",
+      "find": "const isLate = key !== BY_HAND && life?.lease_until <= at;",
+      "replace": "const isLate = false;",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "earlier-visitor",
+      "rule": "居民已經換人陪了，前一個就不能再存",
+      "file": "src/core/life-access.mjs",
+      "find": " || life.generation !== input.generation)",
+      "replace": ")",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "stale-progress",
+      "rule": "用舊的進度交回來的結果不能蓋掉新的",
+      "file": "src/core/life-access.mjs",
+      "find": "if (life.revision !== input.base_revision) throw new AeonError('life_stale');",
+      "replace": "",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "web-needs-permission",
+      "rule": "沒有開放看網頁的連線，居民不會去看網頁",
+      "file": "src/core/life-access.mjs",
+      "find": "const web = key.scope === 'life_web' && life.web_sources.length",
+      "replace": "const web = life.web_sources.length",
+      "tests": [
+        "test/life-learning.test.mjs"
+      ]
+    },
+    {
+      "id": "visit-ends-with-connection",
+      "rule": "連線到期時，居民也跟著放開",
+      "file": "src/core/life-access.mjs",
+      "find": "isoTime(Math.min(tx.now + lease_minutes * 60000, Date.parse(key.expires_at)))",
+      "replace": "isoTime(tx.now + lease_minutes * 60000)",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "one-visitor",
+      "rule": "一位居民同時只有一個 AI 陪",
+      "file": "src/core/life-state.mjs",
+      "find": "if (life.owner && life.lease_until > at) return 'busy';",
+      "replace": "",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "resting",
+      "rule": "休息中的居民不會被打擾",
+      "file": "src/core/life-state.mjs",
+      "find": "if (life.wake_at > at) return 'resting';",
+      "replace": "",
+      "tests": [
+        "test/life.test.mjs",
+        "test/life-learning.test.mjs"
+      ]
+    },
+    {
+      "id": "board-needs-consent",
+      "rule": "沒有開放布告欄的居民，發現不會貼出去",
+      "file": "src/core/life-commit.mjs",
+      "find": "if (published && (!life.social || kind !== 'read')) throw new AeonError('life_scope');",
+      "replace": "",
+      "tests": [
+        "test/life-learning.test.mjs"
+      ]
+    },
+    {
+      "id": "step-saved-once",
+      "rule": "同一步送兩次不同的結果，只認第一次",
+      "file": "src/core/life-commit.mjs",
+      "find": "if (row.author !== key.id || digest !== row.payload_hash) throw new AeonError('life_conflict');",
+      "replace": "",
+      "tests": [
+        "test/life.test.mjs"
+      ]
+    },
+    {
+      "id": "district-limit",
+      "rule": "同時陪居民的 AI 不超過設定的數量",
+      "file": "src/core/parallelism.mjs",
+      "find": "if (held >= (saved?.value ?? DISTRICT_LIMIT)) return false;",
+      "replace": "if (held > (saved?.value ?? DISTRICT_LIMIT)) return false;",
+      "tests": [
+        "test/parallelism.test.mjs"
+      ]
+    },
+    {
+      "id": "world-limit",
+      "rule": "一個世界裡同時做任務的 AI 不超過設定的數量",
+      "file": "src/core/parallelism.mjs",
+      "find": "parallelism !== undefined && held >= parallelism;",
+      "replace": "parallelism !== undefined && held > parallelism;",
+      "tests": [
+        "test/parallelism.test.mjs"
+      ]
+    },
+    {
+      "id": "world-limit-race",
+      "rule": "兩個 AI 同時搶世界裡最後一個位子，只有一個搶到",
+      "file": "src/core/parallelism.mjs",
+      "find": "tx.require('tasks', where, held);",
+      "replace": "",
+      "tests": [
+        "test/guards.test.mjs"
+      ]
+    },
+    {
+      "id": "backup-without-keys",
+      "rule": "備份檔裡沒有任何連線的鑰匙",
+      "file": "src/core/backup.mjs",
+      "find": "Object.keys(TABLES).filter((table) => !HERE_ONLY.includes(table));",
+      "replace": "Object.keys(TABLES).filter((table) => !['life_sessions', 'changes'].includes(table));",
+      "tests": [
+        "test/record.test.mjs"
+      ]
+    },
+    {
+      "id": "backup-not-altered",
+      "rule": "被改過的備份檔不能放回來",
+      "file": "src/core/backup.mjs",
+      "find": "if (await fingerprintOf(backup) !== backup.fingerprint) bad('檔案在匯出後被改過。');",
+      "replace": "",
+      "tests": [
+        "test/backup.test.mjs",
+        "test/record.test.mjs"
+      ]
+    },
+    {
+      "id": "backup-log-whole",
+      "rule": "活動紀錄接不起來的備份不能放回來",
+      "file": "src/core/backup.mjs",
+      "find": "for (const events of logs.values()) if (await brokenEvent(events)) bad('活動紀錄前後接不起來。');",
+      "replace": "",
+      "tests": [
+        "test/backup.test.mjs"
+      ]
+    },
+    {
+      "id": "backup-one-moment",
+      "rule": "一份備份裡的資料都是同一刻的",
+      "file": "src/core/backup.mjs",
+      "find": "if (now?.stamp !== before?.stamp) throw new Error('the data changed while it was exported');",
+      "replace": "",
+      "tests": [
+        "test/backup.test.mjs"
+      ]
+    },
+    {
+      "id": "backup-every-row",
+      "rule": "資料再多，備份也一筆不少",
+      "file": "src/core/backup.mjs",
+      "find": "after = rows.length === limit ? rows.at(-1).rowid : null;",
+      "replace": "after = rows.length > limit ? rows.at(-1).rowid : null;",
+      "tests": [
+        "test/backup.test.mjs"
+      ]
+    },
+    {
+      "id": "backup-small-parts",
+      "rule": "很大的紀元也能一點一點備份，不會塞滿記憶體",
+      "file": "src/core/backup.mjs",
+      "find": "const FIRST_ROWS = 100;",
+      "replace": "const FIRST_ROWS = 10_000;",
+      "tests": [
+        "test/backup.test.mjs"
+      ]
+    },
+    {
+      "id": "restore-without-password",
+      "rule": "別人的備份不會帶進他的密碼",
+      "file": "src/core/backup.mjs",
+      "find": "tables.settings = withoutOwn(tables.settings, own);",
+      "replace": "",
+      "tests": [
+        "test/admin-auth.test.mjs"
+      ]
+    },
+    {
+      "id": "restore-keeps-password",
+      "rule": "放回備份之後，自己的密碼還在",
+      "file": "src/core/backup.mjs",
+      "find": "for (const row of kept) tx.insert('settings', row);",
+      "replace": "",
+      "tests": [
+        "test/admin-auth.test.mjs"
+      ]
+    },
+    {
+      "id": "restore-asks-first",
+      "rule": "已經有資料時，沒有說要取代就不能放回備份",
+      "file": "src/core/backup.mjs",
+      "find": "if (!replace) await requireEmpty(tx, own);",
+      "replace": "",
+      "tests": [
+        "test/backup.test.mjs"
+      ]
+    },
+    {
+      "id": "restored-task-waits",
+      "rule": "放回備份之後，當時做到一半的任務重新等人接",
+      "file": "src/core/backup.mjs",
+      "find": "const row = task.status === 'claimed' ? { ...task, status: 'open', claimed_by: null, lease_until: null } : task;",
+      "replace": "const row = task;",
+      "tests": [
+        "test/record.test.mjs",
+        "test/backup.test.mjs"
+      ]
+    },
+    {
+      "id": "restored-task-no-deadline",
+      "rule": "放回備份之後，重新等人接的任務沒有舊的期限",
+      "file": "src/core/backup.mjs",
+      "find": "status: 'open', claimed_by: null, lease_until: null } : task;",
+      "replace": "status: 'open', claimed_by: null } : task;",
+      "tests": [
+        "test/backup.test.mjs"
+      ]
+    },
+    {
+      "id": "restored-progress",
+      "rule": "放回舊的備份之後，世界的進度看得到",
+      "file": "src/core/backup.mjs",
+      "find": "progress: progressAfter(null, logs.get(world.id))",
+      "replace": "progress: null",
+      "tests": [
+        "test/lists.test.mjs"
+      ]
+    },
+    {
+      "id": "copy-keeps-connections",
+      "rule": "把資料退回早一點的樣子，現在的連線照舊能用",
+      "file": "src/core/copies.mjs",
+      "find": "Object.keys(TABLES).filter((table) => !HERE_ONLY.includes(table));",
+      "replace": "Object.keys(TABLES).filter((table) => !['life_sessions', 'changes'].includes(table));",
+      "tests": [
+        "test/copies.test.mjs"
+      ]
+    },
+    {
+      "id": "copy-closes-lost",
+      "rule": "退回去之後，世界或居民已經不在的連線要停用",
+      "file": "src/core/copies.mjs",
+      "find": "const closed = await closeKeysToNowhere(tx, copy);",
+      "replace": "const closed = 0;",
+      "tests": [
+        "test/copies.test.mjs"
+      ]
+    },
+    {
+      "id": "record-linked",
+      "rule": "紀錄少了一筆或換了順序，檢查得出來",
+      "file": "src/core/record.mjs",
+      "find": " && event.prev_hash === previous.hash && ",
+      "replace": " && ",
+      "tests": [
+        "test/record.test.mjs"
+      ]
+    },
+    {
+      "id": "record-content",
+      "rule": "紀錄的內容被改過，檢查得出來",
+      "file": "src/core/record.mjs",
+      "find": "if (!linked || event.hash !== await eventHash(event)) return event;",
+      "replace": "if (!linked) return event;",
+      "tests": [
+        "test/record.test.mjs"
+      ]
+    },
+    {
+      "id": "record-replayed",
+      "rule": "重新算出來的結果不一樣，檢查得出來",
+      "file": "src/core/record.mjs",
+      "find": "if (data.state_hash && data.state_hash !== await hashOf(state)) return { differs: event, state };",
+      "replace": "",
+      "tests": [
+        "test/record.test.mjs"
+      ]
+    },
+    {
+      "id": "record-compared",
+      "rule": "和紀元裡保存的紀錄不一樣，檢查得出來",
+      "file": "src/core/record.mjs",
+      "find": "if (mine?.hash !== hash) return failed('origin', '和紀元裡保存的紀錄不一致。', { seq });",
+      "replace": "",
+      "tests": [
+        "test/record.test.mjs"
+      ]
+    },
+    {
+      "id": "study-takes-preferences-out",
+      "rule": "「拿掉偏好」那組收不到生活裡累積的偏好",
+      "file": "src/core/research.mjs",
+      "find": "preferences: copy.condition === 'full' ? preferences : []",
+      "replace": "preferences",
+      "tests": [
+        "test/lab.test.mjs"
+      ]
+    },
+    {
+      "id": "study-identity-only",
+      "rule": "「只留身分」那組收不到生活的內容",
+      "file": "src/core/research.mjs",
+      "find": "...(copy.condition === 'baseline' ? {} : { life: state })",
+      "replace": "life: state",
+      "tests": [
+        "test/lab.test.mjs"
+      ]
+    },
+    {
+      "id": "study-takes-imported-out",
+      "rule": "「拿掉偏好」那組收不到匯入的偏好",
+      "file": "src/core/research.mjs",
+      "find": ".filter((item) => !left.get(id)?.has(item.id));",
+      "replace": ";",
+      "tests": [
+        "test/lab.test.mjs"
+      ]
+    },
+    {
+      "id": "online-values-at-once",
+      "rule": "線上的資料庫一次最多收 100 個值，多了會整批失敗",
+      "file": "src/store/d1-batch.mjs",
+      "find": "const PARAMETERS = 100;",
+      "replace": "const PARAMETERS = 1000;",
+      "tests": [
+        "test/d1-batch.test.mjs"
+      ]
+    },
+    {
+      "id": "online-nothing-overwritten",
+      "rule": "線上也一樣：資料在中途被別人改過，整批都不算",
+      "file": "src/store/d1-batch.mjs",
+      "find": "if (operation.expect !== undefined) statements.push(guard([predicate(operation, operation.expect)]));",
+      "replace": "",
+      "tests": [
+        "test/d1-batch.test.mjs"
+      ]
+    },
+    {
+      "id": "online-each-counted",
+      "rule": "線上一次檢查很多條件時，一條不成立就整批不算",
+      "file": "src/store/d1-batch.mjs",
+      "find": "checks.map((check) => check.sql).join(' OR ')",
+      "replace": "checks.map((check) => check.sql).join(' AND ')",
+      "tests": [
+        "test/d1-batch.test.mjs"
+      ]
+    },
+    {
+      "id": "online-long-lists",
+      "rule": "一次找很多筆時，線上的資料庫也收得下",
+      "file": "src/store/sql.mjs",
+      "find": "const MAX_LISTED = 40;",
+      "replace": "const MAX_LISTED = 4000;",
+      "tests": [
+        "test/d1-batch.test.mjs"
+      ]
+    },
+    {
+      "id": "only-from-own-page",
+      "rule": "別的網站不能替管理員按按鈕",
+      "file": "src/http/admin.mjs",
+      "find": "if (request.headers.get('origin') !== url.origin || request.headers.get('x-aeon') !== '1') throw new AeonError('bad_origin');",
+      "replace": "",
+      "tests": [
+        "test/http.test.mjs"
+      ]
+    },
+    {
+      "id": "connection-is-no-admin",
+      "rule": "拿著連線的鑰匙不能做管理員的事",
+      "file": "src/http/admin.mjs",
+      "find": "if (request.headers.has('authorization') || (!auth && !(await isAdmin(request)))) throw new AeonError('admin_only');",
+      "replace": "if (!auth && !(await isAdmin(request))) throw new AeonError('admin_only');",
+      "tests": [
+        "test/http.test.mjs"
+      ]
+    }
+  ],
+  "without_consequence": [
+    {
+      "id": "district-limit-race",
+      "rule": "兩個 AI 同時搶街區最後一個位置，只有一個進得去",
+      "file": "src/core/parallelism.mjs",
+      "why": "拿掉這一道檢查沒有差別：領走居民一定會寫進同一份活動紀錄，兩邊同時寫，後到的那一個會重來，重來就看得到已經滿了。結果本身由 test/guards.test.mjs 檢查。"
+    }
+  ]
+}

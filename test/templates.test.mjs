@@ -59,6 +59,18 @@ test('harbor fills scarce goods partly and rotates who goes first', () => {
   assert.deepEqual(second.events[0].data.priority, ['s02', 's03', 's01']);
 });
 
+test('harbor: nobody orders more than their points pay for', () => {
+  let { state } = harbor.settle(harbor.init({ config: { supply: 64 }, seats: seatList(1) }), { s01: { kind: 'buy', quantity: 64 } });
+  const refused = (quantity) => harbor.check(state, 's01', { kind: 'buy', quantity });
+  const offered = () => harbor.actions(state, 's01').find(({ kind }) => kind === 'buy')?.fields[0].max;
+  assert.match(refused(37).zh, /目前有 360 點.*最多買得起 36 單位/);
+  assert.deepEqual([refused(36), offered()], [null, 36]);
+  ({ state } = harbor.settle(state, { s01: { kind: 'buy', quantity: 36 } }));
+  assert.equal(state.accounts.s01.balance, 0);
+  assert.match(refused(1).zh, /點數不夠/);
+  assert.equal(offered(), undefined, 'buying is no longer among the choices');
+});
+
 test('procurement answers like the original shop, step by step', () => {
   const plain = ({ ok, ...rest }) => rest;
   const orders = (rows) => rows.map(({ id, quote_id: quoteId, total, tick }) => ({ id, quote_id: quoteId, total, tick }));
@@ -98,6 +110,21 @@ test('procurement: 13 points succeeds and 14 points is declined under a cap of 1
   assert.equal(over.quote.total, 14);
   assert.equal(over.commit.error, 'budget_exceeded');
   assert.deepEqual([over.desk.orders.length, over.desk.budget], [0, 13]);
+});
+
+test('procurement: a price holds for exactly as long as the text says it does', () => {
+  let state = procurement.init({ config: { ...readConfig(procurement, {}, []), max_steps: 100 }, seats: seatList(1), rng: seededRng(5) });
+  const ask = () => { ({ state } = procurement.step(state, 's01', { kind: 'quote', offer_id: 'cloud-a', quantity: 1 })); };
+  const said = [];
+  const sold = [];
+  ask();
+  while (said.at(-1) !== false) {
+    said.push(procurement.tell(state, 's01').find((line) => line.includes('`q-1`')).includes('還有效'));
+    sold.push(procurement.step(state, 's01', { kind: 'commit', quote_id: 'q-1', confirm: true }).observation.ok);
+    ask(); // Time passes with every price that is asked.
+  }
+  assert.deepEqual(sold, said);
+  assert.equal(said.length, 21, 'good for the next twenty moves');
 });
 
 test('procurement: any order name an AI chooses returns the first receipt when it is used again', () => {

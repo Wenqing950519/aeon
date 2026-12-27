@@ -1,0 +1,28 @@
+-- Daily life, evidence, and isolated research copies. No legacy row changes.
+ALTER TABLE keys ADD COLUMN step_limit INTEGER;
+ALTER TABLE keys ADD COLUMN steps_used INTEGER;
+ALTER TABLE keys ADD COLUMN resident_ids TEXT;
+CREATE TABLE IF NOT EXISTS lives (resident_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, enabled INTEGER NOT NULL, social INTEGER NOT NULL, web_sources TEXT NOT NULL, revision INTEGER NOT NULL, generation INTEGER NOT NULL, granted INTEGER NOT NULL, remaining INTEGER NOT NULL, completed INTEGER NOT NULL, owner TEXT, lease_until TEXT, session TEXT NOT NULL, pending_id TEXT, wake_at TEXT, open_question TEXT NOT NULL, web_question TEXT NOT NULL, next_options TEXT NOT NULL, preferences TEXT NOT NULL, last TEXT NOT NULL, last_active_at TEXT, last_claim_at TEXT, created_at TEXT NOT NULL, stamp TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS life_sessions (key_id TEXT NOT NULL, request_id TEXT NOT NULL, step_limit INTEGER NOT NULL, used INTEGER NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS life_actions (id TEXT PRIMARY KEY, resident_id TEXT NOT NULL, action_id TEXT NOT NULL, seq INTEGER NOT NULL, generation INTEGER NOT NULL, author TEXT NOT NULL, decision TEXT NOT NULL, prepared_at TEXT NOT NULL, attempts INTEGER NOT NULL, last_attempt_at TEXT NOT NULL, result TEXT NOT NULL, committed_at TEXT, receipt TEXT NOT NULL, payload_hash TEXT, opportunity TEXT, preference TEXT, published INTEGER NOT NULL, reply_to TEXT, read_source TEXT);
+CREATE TABLE IF NOT EXISTS origins (resident_id TEXT PRIMARY KEY, profile TEXT NOT NULL, at TEXT NOT NULL, known_birth INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS snapshots (id TEXT PRIMARY KEY, resident_id TEXT NOT NULL, profile TEXT NOT NULL, memory_version TEXT NOT NULL, life TEXT NOT NULL, created_at TEXT NOT NULL, fingerprint TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS research_copies (resident_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, snapshot_id TEXT NOT NULL, world_id TEXT NOT NULL, condition TEXT NOT NULL, learning INTEGER NOT NULL, comparison_id TEXT);
+CREATE INDEX IF NOT EXISTS life_ready ON lives(enabled, last_claim_at);
+CREATE INDEX IF NOT EXISTS life_owner ON lives(owner);
+CREATE UNIQUE INDEX IF NOT EXISTS life_request ON life_sessions(key_id, request_id);
+CREATE UNIQUE INDEX IF NOT EXISTS life_action ON life_actions(resident_id, action_id);
+CREATE UNIQUE INDEX IF NOT EXISTS life_sequence ON life_actions(resident_id, seq);
+CREATE UNIQUE INDEX IF NOT EXISTS life_opportunity ON life_actions(resident_id, opportunity) WHERE opportunity IS NOT NULL;
+CREATE INDEX IF NOT EXISTS life_evidence ON life_actions(resident_id, preference, seq);
+CREATE INDEX IF NOT EXISTS life_read ON life_actions(resident_id, read_source);
+CREATE INDEX IF NOT EXISTS life_shared ON life_actions(published, committed_at);
+CREATE INDEX IF NOT EXISTS life_reply ON life_actions(reply_to);
+CREATE INDEX IF NOT EXISTS life_author ON life_actions(author, committed_at);
+CREATE INDEX IF NOT EXISTS snapshot_person ON snapshots(resident_id, created_at);
+CREATE INDEX IF NOT EXISTS copy_source ON research_copies(source_id);
+CREATE UNIQUE INDEX IF NOT EXISTS copy_world ON research_copies(world_id, source_id);
+CREATE TRIGGER IF NOT EXISTS origins_append_only BEFORE UPDATE ON origins BEGIN SELECT RAISE(ABORT, 'origins is append only'); END;
+CREATE TRIGGER IF NOT EXISTS snapshots_append_only BEFORE UPDATE ON snapshots BEGIN SELECT RAISE(ABORT, 'snapshots is append only'); END;
+CREATE TRIGGER IF NOT EXISTS research_copies_append_only BEFORE UPDATE ON research_copies BEGIN SELECT RAISE(ABORT, 'research_copies is append only'); END;
+CREATE TRIGGER IF NOT EXISTS life_receipt_final BEFORE UPDATE ON life_actions WHEN OLD.committed_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'confirmed steps are final'); END;

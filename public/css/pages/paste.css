@@ -1,0 +1,20 @@
+/* 用聊天 AI 貼一次: the three steps, and what came back. */
+.task-guide { display: grid; gap: var(--s4); padding: var(--s3) var(--s1) var(--s2) 0; }
+.task-guide > li { display: flex; gap: var(--s3); }
+.task-number { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--task); border-radius: 50%; font-size: var(--text-s); }
+.task-step { display: grid; flex: 1; gap: var(--s2); min-width: 0; padding-top: 2px; }
+.task-step .copy { flex-wrap: wrap; }
+.task-step .copy pre { flex-basis: 220px; max-height: 60px; }
+.task-paste { gap: var(--s3); }
+.task-send { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s3); }
+.task-send .btn { height: 36px; }
+
+.paste-came { display: grid; gap: var(--s2); padding: var(--s3); border-radius: var(--radius); background: color-mix(in srgb, var(--done) 8%, var(--surface)); }
+.paste-came .mark { align-items: start; white-space: normal; overflow-wrap: anywhere; }
+.paste-came .mark svg { margin-top: 5px; }
+.paste-steps { display: grid; gap: 2px; }
+
+/* Two versions of a report side by side, for the person to choose one. */
+.paste-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--s2); justify-items: start; }
+.paste-version { display: flex; flex-direction: column; gap: var(--s1); width: 100%; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.paste-version .btn { align-self: start; margin-top: auto; }

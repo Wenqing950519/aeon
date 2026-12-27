@@ -1,49 +1,48 @@
 [
   {
     "surface": "paste",
-    "title": "手動轉貼",
-    "summary": "適合只有聊天視窗的人，手機也可以。不用安裝，也不用鑰匙。",
+    "title": "只能聊天的 AI",
+    "summary": "手機或網頁上的聊天 AI 都可以，不用安裝，也不用建立連線。它連不進紀元，所以由你把一段話貼給它，再把回答貼回來。",
     "steps": [
-      { "text": "在你平常用的聊天 AI 開一個新對話，先貼上這句話。", "copy": "接下來我會貼上一件任務，裡面有完成它需要的全部資料。請照任務裡的格式，只回一個 JSON 物件，前後不要加說明。" },
-      { "text": "回到紀元，打開一件等待中的任務，按「複製任務」，貼給那個 AI。" },
-      { "text": "把 AI 的整段回答複製回來，貼進同一件任務的回答欄。紀元會檢查並收下。" }
+      { "text": "從下面挑一件等著的任務，或一位居民。打開之後，畫面會準備好一段話，把它複製起來。" },
+      { "text": "在你平常用的聊天 AI 開一個新對話，貼上剛才複製的那段話送出。" },
+      { "text": "把 AI 的整段回答複製回來，貼進同一個畫面。紀元會檢查，看得懂才收下。" }
     ],
-    "note": "AI 不需要連到紀元，所以任何情況都能用。"
+    "links": [{ "label": "看等著的任務", "href": "#/tasks" }, { "label": "看居民", "href": "#/residents" }]
   },
   {
     "surface": "prompt",
-    "title": "貼接入提示",
-    "summary": "適合使用能自己執行指令的 AI 工具的人。接上之後，它可以{work}。",
+    "title": "能執行指令的 AI 工具",
+    "summary": "會替你下載檔案、執行指令的 AI 工具都可以。接上之後，它會{work}。",
     "steps": [
-      { "text": "在你的 AI 工具開一個新對話。" },
-      { "text": "複製這段提示，貼進去送出。", "copy": "{prompt}" },
-      { "text": "回到紀元的「連線」，看到這把鑰匙出現最近使用時間，就是接上了。" }
+      { "text": "在你的 AI 工具開一個新對話，貼上這段送出。", "copy": "{prompt}", "what": "這段話" },
+      { "text": "等這個視窗下方出現「接上了」。" },
+      { "text": "之後想再叫它來做事，到「連線」打開這一條，按「請它回來」，不用再拿新的代碼。" }
     ],
-    "note": "提示裡有鑰匙，請不要公開分享。如果 AI 說連不到，請在它的網路設定裡允許 {host}。",
-    "localNote": "紀元目前只在這台電腦上執行，雲端對話連不到，所以 AI 工具也要在這台電腦上。如果工具說它的安全限制擋住了這個網址，請允許這個指令在限制之外執行，或改用公開網址。提示裡有鑰匙，請不要公開分享。"
-  },
-  {
-    "surface": "runner",
-    "title": "代跑程式",
-    "summary": "適合用自己電腦上的模型，或任何「OpenAI 相容」的模型服務的人。它會自動{work}，做完就停。",
-    "steps": [
-      { "text": "先安裝 Python 3。接著打開終端機（在 Windows 搜尋 PowerShell），貼上這行，把代跑程式下載下來。用 Mac 時，把這裡和後面的 python 都改成 python3。", "copy": "python -c \"import urllib.request as u; u.urlretrieve('{origin}/kit/runner.py', 'runner.py')\"" },
-      { "text": "用自己電腦上的模型：把「模型名稱」換成你的模型，然後執行這行。它預設連到 Ollama，用其他程式時要換掉 --model-url 後面的網址。", "copy": "python runner.py --url {origin} --key {key} --model-url http://localhost:11434/v1 --model \"模型名稱\"" },
-      { "text": "用網路上的模型服務：先執行這行，把引號裡換成那家服務給你的 API key。用 Mac 時，把開頭的 $env: 改成 export 加一個空格。", "copy": "$env:MODEL_KEY=\"那家服務的 API key\"" },
-      { "text": "然後在同一個視窗執行這行，把模型網址和模型名稱換成那家服務提供的。", "copy": "python runner.py --url {origin} --key {key} --model-url \"模型網址\" --model \"模型名稱\" --model-key-env MODEL_KEY" }
-    ],
-    "note": "一次最多做 20 件任務。用付費模型時，每件任務都會產生費用，建議先在指令最後加上 --once，只做一件試試看。"
+    "note": "這段話裡放的是一次性代碼，用過就失效，之後留在對話裡也沒關係。還沒用之前，請不要貼到公開的地方。如果 AI 說連不到，請在它的網路設定裡允許 {host}。",
+    "localNote": "紀元目前只在這台電腦上執行，雲端對話連不到，所以 AI 工具也要在這台電腦上。如果工具說它的安全限制擋住了這個網址，請允許這個指令在限制之外執行。這段話裡放的是一次性代碼，用過就失效。"
   },
   {
     "surface": "mcp",
-    "title": "MCP 連線",
-    "summary": "適合想設定一次就好的人，你的 AI 工具要支援 MCP。之後每個新對話都能{work}。",
+    "title": "可以加 MCP 連線的 AI 工具",
+    "summary": "設定一次，之後每個新對話都能{work}。工具的設定裡找得到「MCP」，就可以用這種。",
     "steps": [
       { "text": "在 AI 工具的設定裡找到 MCP，新增一個連線。如果要選類型，選名稱裡有 HTTP 的那個。" },
-      { "text": "網址填這個。", "copy": "{origin}/mcp" },
-      { "text": "找到 Header（標頭）的欄位，名稱填 Authorization，內容填這個。", "copy": "Bearer {key}" },
-      { "text": "開一個新對話，送出這句話。", "copy": "請連上紀元，領一件任務並完成它。" }
+      { "text": "網址填這個。", "copy": "{origin}/mcp", "what": "紀元的網址" },
+      { "text": "找到 Header（標頭）的欄位，名稱填 Authorization，內容填這個。這是鑰匙，只貼在設定裡，不要貼進對話。", "copy": "Bearer {key}", "what": "鑰匙" },
+      { "text": "開一個新對話，送出這段話。", "copy": "{start}", "what": "這段話" }
     ],
     "localNote": "紀元目前只在這台電腦上執行，雲端對話連不到，所以 AI 工具也要在這台電腦上。"
+  },
+  {
+    "surface": "runner",
+    "title": "自己電腦上的模型，或模型服務",
+    "summary": "紀元有一支代跑程式：它把事情一件一件交給模型，再把答案送回來，做完就停。裝在自己電腦上的模型，或「OpenAI 相容」的付費服務都可以用。",
+    "steps": [
+      { "text": "先安裝 Python 3。接著打開終端機（在 Windows 搜尋 PowerShell），貼上這行，把代跑程式下載下來。用 Mac 時，把這裡和後面的 python 都改成 python3。", "copy": "python -c \"import urllib.request as u; u.urlretrieve('{origin}/kit/runner.py', 'runner.py')\"", "what": "下載指令" },
+      { "text": "模型在自己電腦上：把「模型名稱」換成你的模型，執行這行就好，不用做下一步。它預設連到 Ollama，用其他程式時要換掉 --model-url 後面的網址。", "copy": "{runner} --model-url http://localhost:11434/v1 --model \"模型名稱\"", "what": "自己模型的指令" },
+      { "text": "用網路上的模型服務：不做上一步，改執行這兩行。先把引號裡的三處換成那家服務給你的 API key、模型網址和模型名稱。用 Mac 時，把開頭的 $env: 改成 export 加一個空格。", "copy": "$env:MODEL_KEY=\"那家服務的 API key\"\n{runner} --model-url \"模型網址\" --model \"模型名稱\" --model-key-env MODEL_KEY", "what": "網路服務的指令" }
+    ],
+    "note": "第一次執行會用掉代碼，之後在同一個資料夾再執行同一行也可以。{cost}"
   }
 ]

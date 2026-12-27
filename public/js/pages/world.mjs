@@ -2,10 +2,13 @@
 import { segmentBar } from '../charts.mjs';
 import { mark, notice, pageFrame } from '../components.mjs';
 import { worldActivity } from '../feeds.mjs';
-import { isEpisode, progressTrack, readProgress, worldState } from '../rounds.mjs';
+import { isEpisode, progressTrack, worldState } from '../rounds.mjs';
 import { h } from '../ui.mjs';
-import { PERSON_STATUS } from '../words.mjs';
+import { CONDITION, PERSON_STATUS } from '../words.mjs';
+import { worldRounds } from './round-list.mjs';
+import { whoDoes } from './task-words.mjs';
 import { createBoard } from './world-board.mjs';
+import { worldCapacity } from './world-capacity.mjs';
 import { worldControls } from './world-controls.mjs';
 import { logTabs } from './world-log.mjs';
 import { peoplePanel } from './world-people.mjs';
@@ -32,14 +35,13 @@ async function load(ctx) {
   return { ...detail, events };
 }
 
-function roundStrip({ world, people, events }) {
-  const progress = readProgress(world, { events, people: world.people });
-  const [label, value, limit] = isEpisode(world) ? [TEXT.finished, progress.done, progress.all] : [TEXT.round, world.round, world.limits.max_rounds];
+function roundStrip(ctx, { world, people }) {
+  const [label, value, limit] = isEpisode(world) ? [TEXT.finished, world.progress.done, world.progress.all] : [TEXT.round, world.round, world.limits.max_rounds];
   const count = (status) => people.filter(({ round_status: own }) => own === status).length;
   const parts = Object.entries(SHARES).map(([status, color]) => ({ label: PERSON_STATUS[status].label, value: count(status), color })).filter((part) => part.value > 0);
   return h('div.round-strip', null,
     h('div', null, h('span.tiny.quiet', null, label), h('span.round-now.num', null, value, h('small', null, TEXT.ofRounds(limit)))),
-    progressTrack(world, progress, TRACK_HEIGHT),
+    h('div.round-figure', null, progressTrack(world, { height: TRACK_HEIGHT, isAlone: true }), world.round > 0 && !isEpisode(world) && worldRounds(ctx, world)),
     world.round > 0 && h('div', null, h('span.tiny.quiet', null, isEpisode(world) ? TEXT.everyone : TEXT.roundNow), segmentBar(parts, { label: TEXT.roundNow })));
 }
 
@@ -47,6 +49,7 @@ const alertLink = (count) => h('a.link', { href: '#/alerts' }, mark({ label: TEX
 
 function draw(ctx, board, data) {
   const { world } = data;
+  const study = world.research;
   ctx.setTitle(world.name);
   board.update({ ...data, reload: ctx.refresh });
   return pageFrame({
@@ -55,7 +58,12 @@ function draw(ctx, board, data) {
     aside: h('span.row.small.world-state', null, mark(worldState(world)), h('span.quiet', null, world.template_name), world.open_alerts > 0 && alertLink(world.open_alerts)),
     actions: worldControls(ctx, data),
     body: h('div.world', null,
-      h('div.world-top', null, roundStrip(data), world.status === 'paused' && notice({ tone: 'amber', text: TEXT.paused(world.pause_reason) })),
+      h('div.world-top', null, roundStrip(ctx, data),
+        worldCapacity(ctx, data),
+        study && h('div.study-label.row-wide', null,
+          h('span', null, `研究副本 · ${CONDITION[study.condition]} · ${study.learning ? '可學習' : '固定記憶'} · 不改寫本人`)),
+        whoDoes(data.helpers, { world: world.id }),
+        world.status === 'paused' && notice({ tone: 'amber', text: TEXT.paused(world.pause_reason) })),
       board.node,
       h('div.world-side', null, peoplePanel(data), logTabs(ctx, data))),
   });

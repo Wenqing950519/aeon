@@ -1,0 +1,96 @@
+/* The first page. It is as long as what there is to say, and the window scrolls over it. */
+.home { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6); padding-bottom: var(--s5); }
+.home-what { max-width: 112ch; margin-top: calc(0px - var(--s3)); text-wrap: pretty; }
+.home-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5) var(--s8); align-items: start; }
+.home-top.has-waiting { grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); }
+.home h2 { font-size: var(--text-l); }
+.home .panel-head { flex-wrap: wrap; row-gap: 0; }
+.home-waiting h2:focus-visible { outline-offset: 4px; }
+
+.life-cover {
+  position: relative; isolation: isolate; display: flex; align-items: center;
+  border-radius: var(--radius); min-height: 244px;
+  background: linear-gradient(109deg, var(--bg), color-mix(in srgb, var(--cat-7) 12%, var(--surface)) 66%, color-mix(in srgb, var(--cat-3) 24%, var(--surface)));
+}
+.life-atlas {
+  position: absolute; inset: 0 0 0 auto; width: 46%; z-index: -1; overflow: hidden; border-radius: inherit;
+  background: repeating-radial-gradient(ellipse 54% 39% at 53% 58%, transparent 0 27px, color-mix(in srgb, var(--cat-7) 17%, transparent) 28px, transparent 29px);
+  mask-image: linear-gradient(90deg, transparent, black 18%);
+}
+.life-atlas img { position: absolute; inset: -12% -3%; width: 106%; height: 124%; object-fit: contain; }
+.life-caption { padding: var(--s5) clamp(20px, 2.4vw, 48px); width: 62%; overflow-wrap: anywhere; }
+.life-kicker { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-s); color: var(--ink-2); }
+.life-kicker time { white-space: nowrap; }
+.life-caption h2 {
+  font-family: "Iowan Old Style", "Noto Serif TC", "Songti TC", "PMingLiU", serif; font-size: clamp(22px, 2vw, 34px);
+  margin: var(--s2) 0 var(--s1); font-weight: 700; line-height: 1.38; letter-spacing: 0.01em;
+}
+.life-caption > .row { gap: var(--s3) var(--s4); margin-top: var(--s4); flex-wrap: wrap; }
+.life-caption > .row > p { display: flex; align-items: center; gap: var(--s2); }
+.life-caption > .row > p svg { width: 16px; height: 16px; }
+
+.cover-steps { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: var(--s3) 0 var(--s2); font-size: var(--text-s); color: var(--ink-2); }
+.cover-steps li { display: flex; align-items: center; gap: 6px; }
+.cover-steps [aria-current] { color: var(--ink); font-weight: 600; }
+.cover-step { display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid var(--outline); border-radius: 50%; font-size: var(--text-xs); line-height: 1; }
+.cover-steps [aria-current] .cover-step { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.cover-steps .is-done .cover-step { border-color: var(--done); color: var(--done); font-weight: 700; }
+
+.home-wishes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s3); }
+.home-wish {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: var(--s1) var(--s2);
+  width: 100%; height: 100%; padding: var(--s4); text-align: left;
+  border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--raised);
+  transition: border-color var(--fast) var(--ease);
+}
+.home-wish:hover { border-color: var(--outline); background: var(--hover); }
+.home-wish .small { grid-column: 1 / -1; text-wrap: pretty; }
+.home-wish .entity { padding-top: 1px; }
+
+.home-news { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: var(--s6) var(--s8); align-items: start; }
+.home-standing { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); padding: var(--s3) 0 var(--s2); color: var(--ink-2); }
+.home-new { padding: 0 5px; border-radius: 4px; background: var(--ink); color: var(--on-ink); font-size: 11px; font-weight: 600; line-height: 17px; }
+.news-row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-width: 0; }
+.news-row .clip { display: block; }
+.home-news .rows > li { padding: 0; }
+.home-news .rows .news-row { padding: 7px var(--s1); }
+.home-news .rows > .home-seen { justify-content: center; min-height: 0; padding: 2px; color: var(--ink-3); background: var(--sunk); }
+
+.life-entry { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s4); padding: var(--s3) var(--s2) var(--s3) 2px; border-bottom: 1px solid var(--line); }
+.life-entry:hover { background: var(--hover); }
+.life-entry:focus-visible { outline-offset: -2px; }
+.life-entry > svg { width: 15px; height: 15px; color: var(--ink-3); }
+.life-story { display: grid; gap: 2px; grid-template-columns: minmax(0, 1fr); }
+.life-story .row { gap: var(--s3); }
+.life-story .mark, .life-when { color: var(--ink-2); font-size: var(--text-xs); flex: none; }
+.life-when { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+
+/* The message board of the district */
+.district-post { display: grid; gap: var(--s2); padding: var(--s4) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.district-post .row-wide { gap: var(--s3); }
+.district-post .row-wide a { min-width: 0; }
+.district-post time { white-space: nowrap; }
+.district-post a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.district-post h3 { color: var(--resident); font-size: var(--text-m); }
+.district-thread { list-style: decimal; padding-inline-start: 28px; }
+.district-thread .district-post { display: list-item; padding-inline-start: 6px; }
+.district-thread .district-post::marker { font-size: var(--text-s); color: var(--ink-3); }
+.district-thread .district-post > * + * { margin-top: var(--s2); }
+
+@media (max-width: 1240px) {
+  .home-wishes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .home-top.has-waiting { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 630px) {
+  .home { gap: var(--s5); }
+  .home-what { margin-top: 0; }
+  .home-wishes { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .home-wish { padding: var(--s3); }
+  .life-cover { min-height: 0; }
+  .life-caption { width: 100%; padding: var(--s4); }
+  .life-atlas { width: 100%; opacity: 0.16; mask-image: none; }
+  .life-story .row { gap: var(--s1) var(--s2); flex-wrap: wrap; }
+  .life-entry { gap: var(--s2); }
+}

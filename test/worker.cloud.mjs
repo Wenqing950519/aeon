@@ -2,6 +2,10 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { withPublicHeaders } from '../src/http/respond.mjs';
+import { systemRandom } from '../src/core/random.mjs';
+import { openSqliteStore } from '../src/store/sqlite.mjs';
+import { openBase } from './helpers.mjs';
+import { connection, identify, successful } from './life-helpers.mjs';
 import { startWorker } from './worker-runtime.mjs';
 
 const AEON_HOST = 'aeon.lisheng.cv';
@@ -15,8 +19,8 @@ after(() => server.stop());
 
 const get = (path, headers = {}, origin = ORIGIN) => server.fetch(origin + path, { headers });
 
-const post = (path, body, headers = {}) =>
-  server.fetch(ORIGIN + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+const post = (path, body, headers = {}, target = server) =>
+  target.fetch(ORIGIN + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
 async function read(answer, status = 200) {
   const text = await (await answer).text();
@@ -59,11 +63,19 @@ test('only the public host is served, and only signed-in admins get data', async
   assert.match(await (await get('/kit/AGENTS.md')).text(), /AEON/);
 });
 
-test('a task goes all the way from the first setup to a settled round', async () => {
+const signedIn = new WeakMap();
+async function administrator(target = server) {
+  if (signedIn.has(target)) return signedIn.get(target);
   const admin = { origin: ORIGIN, 'x-aeon': '1' };
-  const setup = await post('/api/admin/setup', { code: SETTINGS.AEON_SETUP_CODE, password: PASSWORD }, admin);
+  const setup = await post('/api/admin/setup', { code: SETTINGS.AEON_SETUP_CODE, password: PASSWORD }, admin, target);
   assert.equal(setup.status, 200, await setup.text());
   [admin.cookie] = setup.headers.get('set-cookie').split(';');
+  signedIn.set(target, admin);
+  return admin;
+}
+
+test('a task goes all the way from the first setup to a settled round', async () => {
+  const admin = await administrator();
   const command = (path, body) => read(post(path, body, admin));
 
   const { resident } = await command('/api/residents', { name: '小舟', persona: '第一位雲端居民。' });
@@ -76,12 +88,133 @@ test('a task goes all the way from the first setup to a settled round', async ()
   assert.equal((await read(post('/agent/v1/act', { task_id: task.id, action: { kind: 'buy', quantity: 1 } }, agent))).done, true);
   assert.equal((await read(post('/agent/v1/next', {}, agent))).task, null);
 
-  const overview = await read(get('/api/overview', admin));
-  assert.deepEqual([overview.counts.tasks.done, overview.worlds[0].status, overview.worlds[0].round], [1, 'limit_reached', 1]);
+  const { counts, worlds: [shown], recent } = await read(get('/api/lab', admin));
+  assert.deepEqual([counts.tasks.done, shown.status, shown.progress.rounds], [1, 'limit_reached', [[1, 1, 1, 0, 0]]]);
+  assert.deepEqual([recent.some(({ kind }) => kind === 'limit_reached'), recent.some(({ who }) => who === 'ai')], [true, true]);
   const record = await read(get(`/api/worlds/${world.id}/export`, admin));
   assert.equal((await command('/api/verify', record)).ok, true);
   assert.match((await read(get('/api/guide', admin))).markdown, /^# /);
   assert.match((await read(get('/api/glossary', admin))).markdown, /^# /);
+});
+
+test('the bundled Worker hosts a private journal, a real MCP to HTTP handoff and an isolated study', async () => {
+  const admin = await administrator();
+  const command = (path, body) => read(post(path, body, admin));
+  for (const path of ['/js/pages/life.mjs', '/css/pages/life.css', '/js/pages/life-start.mjs', '/js/pages/chat-visit.mjs', '/islands/art/islands.webp']) {
+    const asset = await get(path);
+    assert.equal(asset.status, 200, path);
+    assert.ok((await asset.arrayBuffer()).byteLength > 100);
+  }
+  const { resident: { id } } = await command('/api/residents', { name: '水青' });
+  const path = `/api/residents/${id}`;
+  for (const suffix of ['/life', '/snapshots']) assert.equal((await get(path + suffix)).status, 401);
+  await command('/api/life', { residents: [id], enabled: true, grant: 4 });
+  const key = async (label, scope = { type: 'life', resident_id: id }) => {
+    const { secret } = await command('/api/keys', { label, scope });
+    return { authorization: `Bearer ${secret}`, 'cf-connecting-ip': '203.0.113.8' };
+  };
+  const initial = await key('first');
+  const later = await key('second');
+  const init = { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'morning', version: '1' } };
+  const started = await read(post('/mcp', { jsonrpc: '2.0', id: 'init', method: 'initialize', params: init },
+    { ...initial, accept: 'application/json, text/event-stream' }));
+  assert.equal(started.result.protocolVersion, init.protocolVersion);
+  const mcp = async (name, args) => {
+    const body = { jsonrpc: '2.0', id: 'a', method: 'tools/call', params: { name, arguments: args } };
+    const headers = { ...initial, accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' };
+    const { result } = await read(post('/mcp', body, headers));
+    assert.equal(result.isError, false);
+    return result.structuredContent;
+  };
+  const visit = await mcp('life_next', { request_id: 'one', max_steps: 1 });
+  const prepared = await mcp('life_prepare', { ...identify(visit), kind: 'read', action_id: 'one', intent: '週末有人嗎？', reason: '先看公告。', source: 'roster' });
+  const first = await mcp('life_commit', { ...identify(prepared), action_id: 'one', result: { open_question: '平日能寄放嗎？' } });
+  await mcp('life_yield', identify(first));
+  const follow = (op, data) => read(post(`/agent/v1/life_${op}`, data, later));
+  const next = await follow('next', { request_id: 'two', max_steps: 1, client: 'evening' });
+  assert.deepEqual([next.resident_id, next.open_question, next.remaining], [id, '平日能寄放嗎？', 3]);
+  const chosen = await follow('prepare', { ...identify(next), kind: 'read', action_id: 'two', intent: '寄放在哪裡？', reason: '看到收件服務。', source: 'dropbox' });
+  const second = await follow('commit', { ...identify(chosen), action_id: 'two', result: {} });
+  await follow('yield', identify(second));
+  const details = () => read(get(path + '/life', admin));
+  const before = await details();
+  assert.deepEqual(before.actions.map((item) => item.result.environment.client), ['evening', 'morning']);
+  const { snapshot } = await command(path + '/snapshots', {});
+  const research = { condition: 'no_preferences', snapshots: { [id]: snapshot.id } };
+  const { world } = await command('/api/worlds', { name: '對照', template: 'harbor', residents: [id], max_rounds: 1, research });
+  await command(`/api/worlds/${world.id}/start`, {});
+  const lab = await key('lab', { type: 'world', world_id: world.id });
+  const { task } = await read(post('/agent/v1/next', {}, lab));
+  assert.equal((await read(post('/agent/v1/act', { task_id: task.id, action: { kind: 'buy', quantity: 1 } }, lab))).done, true);
+  assert.deepEqual(await details(), before);
+  const { branches } = await read(get(path + '/snapshots', admin));
+  assert.equal(branches[0].decisions, 1);
+  const { keys } = await read(get('/api/keys', admin));
+  assert.equal(keys.find((row) => row.label === 'first').life_recent[0].title, '志工排班表');
+});
+
+function local(t) {
+  const base = openBase(t, openSqliteStore(':memory:'));
+  base.ctx.random = systemRandom;
+  base.clock.now = Date.now();
+  return base;
+}
+
+test('an interrupted read moves from local SQLite to bundled Worker D1 and back without a second charge', async (t) => {
+  const from = local(t);
+  const { resident: { id } } = await from.must('POST', '/api/residents', { name: '芒草' });
+  const scope = { type: 'life', resident_id: id };
+  const path = `/api/residents/${id}`;
+  await from.must('POST', '/api/life', { residents: [id], enabled: true, grant: 5 });
+  const previous = await from.key(scope);
+  const before = connection(from, previous, 'before');
+  const step = await before.read(await successful(before.next()), 'mon', 'roster', { open_question: '平日可以寄放嗎？' });
+  await successful(before.prepare(step, 'tue', 'dropbox'));
+  const backup = await from.must('GET', '/api/aeon/export');
+  assert.equal(backup.tables.lives[0].owner, null);
+
+  const worker = await startWorker(SETTINGS);
+  t.after(() => worker.stop());
+  const admin = await administrator(worker);
+  const save = (route, input) => read(post(route, input, admin, worker));
+  const load = (route) => read(worker.fetch(ORIGIN + route, { headers: admin }));
+  await save('/api/aeon/import', { backup });
+  assert.equal((await load('/api/life')).residents[0].status, 'unconfirmed');
+  const former = { authorization: `Bearer ${previous}` };
+  assert.equal((await post('/agent/v1/life_next', { request_id: 'other' }, former, worker)).status, 401);
+  const { secret } = await save('/api/keys', { label: 'middle', scope });
+  const resume = (op, input) => read(post('/agent/v1/life_' + op, { ...input, client: 'middle', model: 'offline' }, {
+    authorization: `Bearer ${secret}`,
+  }, worker));
+  const pending = await resume('next', { request_id: 'wed', max_steps: 1 });
+  assert.deepEqual([pending.pending.action_id, pending.remaining, pending.read_counts.roster], ['tue', 3, 1]);
+  const ready = await resume('prepare', { ...identify(pending), action_id: pending.pending.action_id, resume: true });
+  assert.equal(ready.attempts, 2);
+  const payload = { ...identify(ready), action_id: ready.action_id, result: { open_question: '星期六才能修好嗎？' } };
+  const confirmed = await resume('commit', payload);
+  assert.equal(confirmed.remaining, 3);
+  assert.equal((await resume('commit', payload)).replayed, true);
+  const { snapshot } = await save(path + '/snapshots', { revision: confirmed.revision });
+  await save(path + '/comparisons', { snapshot_id: snapshot.id, seed: 11 });
+  const back = await load('/api/aeon/export');
+  assert.ok(!JSON.stringify(back).includes(secret) && !JSON.stringify(back).includes(previous));
+  assert.equal(back.tables.research_copies.length, 3);
+  assert.ok(back.tables.settings.every((item) => !item.key.startsWith('admin_')));
+
+  const dest = local(t);
+  await dest.must('POST', '/api/aeon/import', { backup: back });
+  assert.equal((await dest.agent(secret, 'status')).status, 401);
+  const next = connection(dest, await dest.key(scope), 'new');
+  const arrived = await successful(next.next());
+  assert.deepEqual([arrived.resident_id, arrived.revision, arrived.remaining, arrived.pending], [id, 4, 3, null]);
+  assert.equal(arrived.open_question, payload.result.open_question);
+  assert.deepEqual(arrived.evidence.map((a) => a.action_id), ['tue', 'mon']);
+  const latest = await next.read(arrived, 'thu', 'radio');
+  assert.equal(latest.remaining, 2);
+  const history = await dest.must('GET', path + '/life');
+  assert.equal(history.actions[1].decision.origin.client, 'before');
+  assert.equal(history.actions[1].result.environment.client, 'middle');
+  assert.equal((await dest.must('GET', path + '/snapshots')).branches.length, 3);
 });
 
 test('strangers are slowed down by the platform, not by the database', async () => {

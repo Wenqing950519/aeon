@@ -1,60 +1,55 @@
 // 活動紀錄: who did what and when, in AEON and in every world, newest first.
 import { segmentBar } from '../charts.mjs';
-import { button, emptyState, entity, facts, filterSelect, pageFrame, table } from '../components.mjs';
-import { aeonActivity, worldLog } from '../feeds.mjs';
-import { openDrawer } from '../overlay.mjs';
+import { button, emptyState, entity, facts, pageFrame, pager, table } from '../components.mjs';
+import { openDrawer, runAction, toast } from '../overlay.mjs';
 import { formatMoment, formatNumber, h } from '../ui.mjs';
 import { ACTOR, ACTOR_COLOR } from '../words.mjs';
-import { factsOf, readLog, TEXT as WORDS } from './admin-activity.mjs';
+import { saveEntries } from './activity-file.mjs';
+import { filters, readNames, STEPPED_IN, wantedIn } from './activity-filters.mjs';
+import { factsOf, personIn, readEntry } from './admin-activity.mjs';
+import { PAGE, turnTo } from './paging.mjs';
 
 const TEXT = {
   title: '活動紀錄',
-  filters: { world: '在哪裡', who: '誰做的', kind: '哪一類' },
-  everywhere: '所有地方',
-  aeonOnly: '只看紀元',
-  everyone: '所有人',
-  steppedIn: '管理員介入',
-  everything: '所有類別',
+  download: '下載表格', about: '下載目前篩選出來的紀錄',
   share: '誰做的',
-  shown: (shown, total) => (shown < total ? `最新 ${formatNumber(shown)} 筆，共 ${formatNumber(total)} 筆` : `共 ${formatNumber(total)} 筆`),
-  older: '看更早的紀錄',
+  total: (count) => `共 ${formatNumber(count)} 筆`,
+  latest: (count) => `最近 ${formatNumber(count)} 筆`,
+  waits: '這一頁停在你開始往前翻的時候。回到第一頁，就會看到剛發生的事。',
   nothing: '沒有符合的紀錄。',
   showAll: '看全部紀錄',
+  onlyPerson: (name) => `只看${name}的紀錄`,
+  onlyAi: (label) => `只看「${label}」做的事`,
   columns: { at: '時間', what: '發生什麼', where: '在哪裡', who: '誰做的' },
   aeon: '紀元',
 };
 
-const STEP = 200;
-const AEON = 'aeon';
-const STEPPED_IN = 'stepped-in';
+const SHARE_OF = 1000; // the share is about this many entries at most
 
-const isFrom = (who) => (entry) => !who || (who === STEPPED_IN ? entry.steppedIn : entry.who === who);
+const load = ({ api, query }) => api.get('/activity', { query: { ...wantedIn(query), from: query.from } });
 
-async function load(ctx, view) {
-  const { world, who, kind } = ctx.query;
-  const { worlds } = await ctx.readOverview();
-  const wanted = worlds.filter(({ id }) => !world || id === world);
-  const logs = await Promise.all([
-    ...(!world || world === AEON ? [aeonActivity()] : []),
-    ...wanted.map(worldLog),
-  ]);
-  const inPlace = logs.flatMap((log) => readLog(log).reverse()).filter(({ group }) => !kind || group === kind)
-    .sort((left, right) => right.event.at.localeCompare(left.event.at));
-  const matching = inPlace.filter(isFrom(who));
-  return {
-    total: matching.length,
-    entries: matching.slice(0, view.limit),
-    share: Object.keys(ACTOR).map((name) => ({ label: ACTOR[name], value: inPlace.filter((entry) => entry.who === name).length, color: ACTOR_COLOR[name] })),
-  };
+const ruleNames = async ({ api }) => Object.fromEntries((await api.get('/rules')).rules.map(({ id, label }) => [id, label]));
+
+// From one entry to everything else about the same resident, or from the same AI.
+function more(ctx, { event }, close) {
+  const go = (query) => { close(); ctx.go('/activity', query); };
+  const person = personIn(event);
+  const key = event.actor.kind === 'key' && event.actor_label && event.actor.id;
+  const ways = [
+    person && ctx.query.resident !== person.id && button(TEXT.onlyPerson(person.name), { onclick: () => go({ resident: person.id }) }),
+    key && ctx.query.key !== key && button(TEXT.onlyAi(event.actor_label), { onclick: () => go({ key }) }),
+  ].filter(Boolean);
+  return ways.length > 0 && ways;
 }
 
 async function openEntry(ctx, entry) {
-  const { rules } = entry.event.kind === 'rules_changed' ? await ctx.api.get('/rules') : { rules: [] };
-  const names = Object.fromEntries(rules.map(({ id, label }) => [id, label]));
-  openDrawer({ title: entry.text, width: 460, body: facts(factsOf(entry, names)) });
+  const names = entry.event.kind === 'rules_changed' ? await ruleNames(ctx) : {};
+  openDrawer({ title: entry.text, width: 460, body: facts(factsOf(entry, names)), foot: ({ close }) => more(ctx, entry, close) });
 }
 
-const whoCell = ({ by, steppedIn }) => (steppedIn ? h('strong.stepped-in', null, TEXT.steppedIn) : h('span.soft', null, by));
+const download = (ctx, node) => runAction(node, async () => toast(await saveEntries(ctx, await ruleNames(ctx))));
+
+const whoCell = ({ by, event }) => (event.stepped_in ? h('strong.stepped-in', null, STEPPED_IN) : h('span.soft', null, by));
 
 const COLUMNS = [
   { label: TEXT.columns.at, cell: ({ event }) => h('span.num.quiet', null, formatMoment(event.at)) },
@@ -63,28 +58,32 @@ const COLUMNS = [
   { label: TEXT.columns.who, cell: whoCell },
 ];
 
-function draw(ctx, view, change, { entries, total, share }) {
-  if (!total) return emptyState({ text: TEXT.nothing, action: button(TEXT.showAll, { onclick: () => ctx.go('/activity', { all: 1 }) }) });
-  return h('div.activity', null,
-    h('div.activity-share', null, segmentBar(share, { label: TEXT.share }), h('span.small.quiet', null, TEXT.shown(entries.length, total))),
-    table({ label: TEXT.title, columns: COLUMNS, rows: entries, onOpen: (entry) => openEntry(ctx, entry) }),
-    entries.length < total && h('div', null, button(TEXT.older, { small: true, onclick: () => { view.limit += STEP; change(); } })));
+// The first page keeps itself current. Older pages stay as they were when the admin left it, so that nothing is missed
+// or shown twice while new entries come in.
+const pages = (ctx, { entries, from, has_more: hasMore, until }) =>
+  pager({ from, shown: entries.length, has_more: hasMore }, { size: PAGE, name: TEXT.title, onMove: (to) => turnTo(ctx, to ? { from: to, until } : { from: null, until: null }) });
+
+// Of a single AI there is nothing to divide.
+function shareOf({ share }, isOne) {
+  const parts = Object.keys(ACTOR).map((who) => ({ label: ACTOR[who], value: share[who] ?? 0, color: ACTOR_COLOR[who] }));
+  const count = parts.reduce((sum, { value }) => sum + value, 0);
+  return h('div.activity-share', null, isOne ? h('span') : segmentBar(parts, { label: TEXT.share }), h('span.small.quiet', null, (count < SHARE_OF ? TEXT.total : TEXT.latest)(count)));
 }
 
-function render(ctx) {
-  const view = { limit: STEP };
-  const region = ctx.live({ selector: 'div.whole', load: () => load(ctx, view), draw: (data) => draw(ctx, view, ctx.refresh, data) });
-  const filter = (name, options) => filterSelect({
-    label: TEXT.filters[name], options: options.map(([value, label]) => ({ value, label })), value: ctx.query[name],
-    onChange: (value) => { ctx.setQuery({ [name]: value }); view.limit = STEP; ctx.refresh(); },
-  });
+function draw(ctx, data) {
+  const { entries, from } = data;
+  if (!entries.length) return emptyState({ text: TEXT.nothing, action: button(TEXT.showAll, { onclick: () => ctx.go('/activity', { all: 1 }) }) });
+  return h('div.activity', null, shareOf(data, Boolean(ctx.query.key)),
+    table({ label: TEXT.title, columns: COLUMNS, rows: entries.map(readEntry), onOpen: (entry) => openEntry(ctx, entry) }),
+    h('div.row-wide', null, h('span.small.quiet', null, from > 0 && TEXT.waits), pages(ctx, data)));
+}
+
+async function render(ctx) {
+  const names = await readNames(ctx);
+  const region = ctx.live({ selector: 'div.whole', load: () => load(ctx), draw: (data) => draw(ctx, data) });
   return pageFrame({
     title: TEXT.title,
-    actions: [
-      filter('world', [['', TEXT.everywhere], [AEON, TEXT.aeonOnly], ...(ctx.overview?.worlds ?? []).map(({ id, name }) => [id, name])]),
-      filter('who', [['', TEXT.everyone], [STEPPED_IN, TEXT.steppedIn], ...Object.entries(ACTOR)]),
-      filter('kind', [['', TEXT.everything], ...Object.entries(WORDS.groups)]),
-    ],
+    actions: [...filters(ctx, names), button(TEXT.download, { icon: 'download', title: TEXT.about, onclick: (node) => download(ctx, node) })],
     body: region,
   });
 }

@@ -1,6 +1,7 @@
 // One task: what the AI receives on the left; its state, its result or the manual relay on the right.
 import { shared } from '../api.mjs';
 import { pageFrame } from '../components.mjs';
+import { loadStyles } from '../styles.mjs';
 import { h } from '../ui.mjs';
 import { packetPanel } from './task-packet.mjs';
 import { pastePanel } from './task-paste.mjs';
@@ -13,40 +14,29 @@ const TEXT = { back: '任務' };
 async function readPrompt(ctx, task) {
   if (!isWaiting(task)) return null;
   try {
-    return (await ctx.api.get(`/tasks/${task.id}/prompt`)).prompt;
+    return await ctx.api.get(`/tasks/${task.id}/prompt`);
   } catch (error) {
     if (error.code === 'task_closed') return null;
     throw error;
   }
 }
 
-const pickWorld = ({ id, status, round, round_status: state, template_name: template }) => ({ id, status, round, round_status: state, template_name: template });
-
 async function load(ctx) {
-  const { task, packet } = await ctx.api.get(`/tasks/${ctx.params.id}`);
-  const [detail, person, prompt, overview] = await Promise.all([
-    task.world_id && ctx.api.get(`/worlds/${task.world_id}`),
-    task.resident_id && ctx.api.get(`/residents/${task.resident_id}`),
-    readPrompt(ctx, task),
-    ctx.readOverview(),
-  ]);
+  const { task, ...rest } = await ctx.api.get(`/tasks/${ctx.params.id}`);
+  const [prompt, overview] = await Promise.all([readPrompt(ctx, task), ctx.readOverview()]);
   return {
+    ...rest, prompt,
     task: { ...task, minutes: minutesLeft(task) },
-    packet, prompt,
     names: namesOf(task.people),
-    world: detail && pickWorld(detail.world),
-    waiting: (detail?.tasks ?? []).map(({ id, kind, status, resident_name: name }) => ({ id, kind, status, resident_name: name })),
-    // What the resident remembers today, to tell whether a condensed memory is already in use.
-    resident: person && { name: person.resident.name, color: person.resident.color, head: person.memory.items.map(({ text }) => text) },
+    resident: task.resident_id && { name: task.resident_name, color: task.resident_color },
     aeonPaused: overview.aeon.paused,
-    needsAdmin: overview.attention.some(({ kind, task_id: id }) => kind === 'memory_tidy' && id === task.id),
   };
 }
 
 export async function taskDetail(ctx) {
   // The regions refresh at the same moment, so they share one round of requests.
   const read = shared(() => load(ctx));
-  const { task } = await read(); // An unknown task shows the page's own error.
+  const [{ task }] = await Promise.all([read(), loadStyles('paste')]); // An unknown task shows the page's own error.
   const paste = pastePanel(ctx, task);
   const title = taskTitle(task);
   ctx.setTitle(title);
@@ -62,7 +52,7 @@ export async function taskDetail(ctx) {
           selector: 'div.task-live',
           load: read,
           draw: (data) => {
-            paste.update({ open: isWaiting(data.task), prompt: data.prompt });
+            paste.update({ open: isWaiting(data.task), ...data.prompt });
             return statePanel(ctx, data);
           },
         }),

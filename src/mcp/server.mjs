@@ -1,24 +1,24 @@
 // The /mcp endpoint: one JSON-RPC message in, one JSON answer out, no session and no stream.
 import { describeError, invoke } from '../core/agent.mjs';
 import { sha256 } from '../core/canonical.mjs';
+import { DAILY_GUIDE } from '../core/guide.mjs';
 import { isObject } from '../core/input.mjs';
-import { authenticate } from '../core/keys.mjs';
+import { authenticate, isLifeKey } from '../core/keys.mjs';
 import { json, readBody, readToken } from '../http/respond.mjs';
 import {
   INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, PARSE_ERROR, ProtocolError,
   discoverResult, idOf, initializeResult, modernResult, readMessage,
 } from './protocol.mjs';
-import { INSTRUCTIONS, TOOLS, operationOf } from './tools.mjs';
+import { INSTRUCTIONS, LIFE_TOOLS, TOOLS, operationOf } from './tools.mjs';
 import { guideForTools, inToolWords, submitWithTool } from './wording.mjs';
 
-const MAX_BODY = 256 * 1024;
 const CACHE = { ttlMs: 300_000, cacheScope: 'private' };
 
 // Refusals decided before a tool runs. The HTTP status says which; the JSON-RPC code repeats it.
 class Refusal extends ProtocolError {
   constructor({ status, body: { error } }) {
     const rpcCode = status >= 500 ? INTERNAL_ERROR : status;
-    super(error.code === 'invalid_json' ? PARSE_ERROR : rpcCode, `${error.message} ${inToolWords(error.fix)}`, { status, data: { code: error.code } });
+    super(['invalid_json', 'not_utf8'].includes(error.code) ? PARSE_ERROR : rpcCode, `${error.message} ${inToolWords(error.fix)}`, { status, data: { code: error.code } });
   }
 }
 
@@ -37,26 +37,28 @@ async function clientLabel(ctx, { message, token, request }) {
 
 async function checkKey(ctx, token, client) {
   try {
-    await authenticate(ctx, token, client);
+    return await authenticate(ctx, token, client);
   } catch (error) {
     throw new Refusal(describeError(error));
   }
 }
 
 function forTools(body) {
-  const { error, submit, next_steps: nextSteps, ...rest } = body;
+  const { error, submit, next, next_steps: nextSteps, ...rest } = body;
   return {
     ...rest,
+    ...(next ? { next: forTools(next) } : {}),
     ...(error ? { error: { ...error, message: inToolWords(error.message), fix: inToolWords(error.fix) } } : {}),
     ...(submit ? { submit: submitWithTool(submit) } : {}),
-    next_steps: inToolWords(nextSteps),
+    ...(nextSteps ? { next_steps: inToolWords(nextSteps) } : {}),
   };
 }
 
 const toolResult = (content, text, isError) => ({ content: [{ type: 'text', text }], structuredContent: content, isError });
 
 async function readGuide(ctx, { token, client }) {
-  await checkKey(ctx, token, client);
+  const key = await checkKey(ctx, token, client);
+  if (isLifeKey(key)) return toolResult({ guide: DAILY_GUIDE, next_steps: 'Call life_next.' }, DAILY_GUIDE, false);
   const { body } = await invoke(ctx, 'guide', { token });
   const guide = guideForTools(body.guide, TOOLS);
   return toolResult({ guide, next_steps: inToolWords(body.next_steps) }, guide, false);
@@ -77,30 +79,30 @@ async function callTool(ctx, { message: { params }, token, client }) {
   return toolResult(content, `Refused (${code}): ${message} ${fix}`, true);
 }
 
-function listTools({ message: { params } }) {
+function listTools({ message: { params }, daily }) {
   if (params.cursor !== undefined) throw new ProtocolError(INVALID_PARAMS, 'Unknown cursor: the list has a single page.');
-  return { tools: TOOLS };
+  return { tools: daily ? LIFE_TOOLS : TOOLS };
 }
 
 const LEGACY_METHODS = new Map([
-  ['initialize', ({ message }) => initializeResult(message.params.protocolVersion, INSTRUCTIONS)],
+  ['initialize', ({ message, instructions }) => initializeResult(message.params.protocolVersion, instructions)],
   ['ping', () => ({})],
   ['tools/list', listTools],
 ]);
 
 const MODERN_METHODS = new Map([
-  ['server/discover', () => ({ ...discoverResult(INSTRUCTIONS), ...CACHE })],
+  ['server/discover', ({ instructions }) => ({ ...discoverResult(instructions), ...CACHE })],
   ['tools/list', (call) => ({ ...listTools(call), ...CACHE })],
 ]);
 
 async function answer(ctx, call) {
   const { message, token, client } = call;
   if (message.method === 'tools/call' && !message.notification) return callTool(ctx, call);
-  await checkKey(ctx, token, client);
+  const daily = isLifeKey(await checkKey(ctx, token, client));
   if (message.notification) return null;
   const method = (message.legacy ? LEGACY_METHODS : MODERN_METHODS).get(message.method);
   if (!method) throw new ProtocolError(METHOD_NOT_FOUND, `Method not found: ${message.method}`, { status: message.legacy ? 200 : 404 });
-  return method(call);
+  return method({ ...call, daily, instructions: daily ? DAILY_GUIDE : INSTRUCTIONS });
 }
 
 // On a person's own computer, only a page AEON itself served may call it: any website open in the
@@ -134,7 +136,7 @@ export async function handleMcp(ctx, request, url, mode) {
     if (request.method !== 'POST') throw refuse(405, 'method_not_allowed', 'This endpoint accepts POST only.', 'It keeps no session and opens no stream.');
     const token = readToken(request);
     if (!token) await checkKey(ctx, token);
-    const body = await readBody(request, MAX_BODY);
+    const body = await readBody(request);
     id = idOf(body);
     const message = readMessage(request.headers, body);
     const client = await clientLabel(ctx, { message, token, request });

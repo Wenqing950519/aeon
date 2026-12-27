@@ -8,9 +8,11 @@ const MOST_DATABASES = 80; // In one test file. Each AEON gets a database nobody
 const MIGRATIONS = new URL('../migrations/', import.meta.url);
 
 // Statements end at a line break, so the semicolons inside a trigger do not split it.
-export const migrationStatements = () => readdirSync(MIGRATIONS).sort()
-  .flatMap((name) => readFileSync(new URL(name, MIGRATIONS), 'utf8').replace(/^--.*$/gm, '').split(/;\r?\n/))
+const statementsIn = (name) => readFileSync(new URL(name, MIGRATIONS), 'utf8').replace(/^--.*$/gm, '').split(/;\r?\n/)
   .map((statement) => statement.trim()).filter(Boolean);
+
+export const migrationFiles = () => readdirSync(MIGRATIONS).sort().map((name) => ({ name, statements: statementsIn(name) }));
+export const migrationStatements = () => migrationFiles().flatMap(({ statements }) => statements);
 
 async function startD1() {
   const { Miniflare, convertV4MiniflareOptions } = await import('miniflare');

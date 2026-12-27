@@ -1,9 +1,9 @@
 // The activity of one world, newest first, one round at a time if wanted; and its open tasks.
-import { actorOf, describeActivity, describeActor } from '../activity.mjs';
+import { describeActivity, describeActor } from '../activity.mjs';
 import { button, emptyState, entity, filterSelect, mark, rows, tabs } from '../components.mjs';
 import { isEpisode } from '../rounds.mjs';
 import { fill, formatMoment, h, timeAgo } from '../ui.mjs';
-import { TASK_KIND, TASK_STATUS } from '../words.mjs';
+import { TASK_KIND, TASK_STATUS, connectionName } from '../words.mjs';
 
 const TEXT = {
   label: '活動與任務', log: '活動紀錄', tasks: '任務',
@@ -17,7 +17,7 @@ const roundName = (number) => (number ? TEXT.round(number) : TEXT.before);
 
 function logLine(event, people) {
   const { about, text, tone } = describeActivity(event, people);
-  const byAdmin = actorOf(event) === 'admin';
+  const byAdmin = event.who === 'admin';
   return h(`li.log-line.t-${tone}${byAdmin ? '.is-admin' : ''}`, null, entity(about),
     h('span.small.grow', null, text),
     h('span.log-side', null, event.actor.kind !== 'system' && h('span', null, describeActor(event)), h('time.num', { datetime: event.at }, formatMoment(event.at))));
@@ -53,7 +53,7 @@ function roundFilter(ctx, { world }, redraw) {
 function taskLine(task) {
   return h('li', null, entity('task'),
     h('span.grow.stack-tight', null, h('span.small', null, task.title),
-      h('span.tiny.quiet', null, TASK_KIND[task.kind], task.held_by && `，${task.held_by.label}`, task.lease_until && ['，', TEXT.until, ' ', timeAgo(task.lease_until)])),
+      h('span.tiny.quiet', null, TASK_KIND[task.kind], task.held_by && `，${connectionName(task.held_by.label)}`, task.lease_until && ['，', TEXT.until, ' ', timeAgo(task.lease_until)])),
     h('span.small', null, mark(TASK_STATUS[task.status])));
 }
 

@@ -1,0 +1,214 @@
+{
+  "synthetic": true,
+  "about": "單一生活主線。時間為合成分鐘，首次成功提交後假設未收到回應。remaining 已扣除預留。snapshot 和 lab_write 受各自授權。",
+  "lease": 20,
+  "budget": 2,
+  "steps": [
+    {
+      "at": 0,
+      "op": "take",
+      "actor": "A",
+      "gen": 1,
+      "base": null,
+      "id": null,
+      "value": null,
+      "expect": {
+        "status": "ok",
+        "revision": 0,
+        "remaining": 2
+      }
+    },
+    {
+      "at": 1,
+      "op": "take",
+      "actor": "B",
+      "gen": 2,
+      "base": null,
+      "id": null,
+      "value": null,
+      "expect": {
+        "status": "busy",
+        "revision": 0,
+        "remaining": 2
+      }
+    },
+    {
+      "at": 2,
+      "op": "prepare",
+      "actor": "A",
+      "gen": 1,
+      "base": 0,
+      "id": "read1",
+      "value": null,
+      "expect": {
+        "status": "ok",
+        "revision": 1,
+        "remaining": 1
+      }
+    },
+    {
+      "at": 3,
+      "op": "commit",
+      "actor": "A",
+      "gen": 1,
+      "base": 1,
+      "id": "read1",
+      "value": "roster",
+      "expect": {
+        "status": "ok",
+        "revision": 2,
+        "remaining": 1
+      }
+    },
+    {
+      "at": 4,
+      "op": "commit",
+      "actor": "A",
+      "gen": 1,
+      "base": 1,
+      "id": "read1",
+      "value": "roster",
+      "expect": {
+        "status": "replay",
+        "revision": 2,
+        "remaining": 1
+      }
+    },
+    {
+      "at": 5,
+      "op": "commit",
+      "actor": "A",
+      "gen": 1,
+      "base": 1,
+      "id": "read1",
+      "value": "radio",
+      "expect": {
+        "status": "conflict",
+        "revision": 2,
+        "remaining": 1
+      }
+    },
+    {
+      "at": 21,
+      "op": "take",
+      "actor": "B",
+      "gen": 2,
+      "base": null,
+      "id": null,
+      "value": null,
+      "expect": {
+        "status": "ok",
+        "revision": 2,
+        "remaining": 1
+      }
+    },
+    {
+      "at": 22,
+      "op": "prepare",
+      "actor": "A",
+      "gen": 1,
+      "base": 2,
+      "id": "late",
+      "value": null,
+      "expect": {
+        "status": "stale",
+        "revision": 2,
+        "remaining": 1
+      }
+    },
+    {
+      "at": 23,
+      "op": "commit",
+      "actor": "A",
+      "gen": 1,
+      "base": 1,
+      "id": "read1",
+      "value": "roster",
+      "expect": {
+        "status": "replay",
+        "revision": 2,
+        "remaining": 1
+      }
+    },
+    {
+      "at": 24,
+      "op": "prepare",
+      "actor": "B",
+      "gen": 2,
+      "base": 2,
+      "id": "read2",
+      "value": null,
+      "expect": {
+        "status": "ok",
+        "revision": 3,
+        "remaining": 0
+      }
+    },
+    {
+      "at": 25,
+      "op": "commit",
+      "actor": "B",
+      "gen": 2,
+      "base": 3,
+      "id": "read2",
+      "value": "dropbox",
+      "expect": {
+        "status": "ok",
+        "revision": 4,
+        "remaining": 0
+      }
+    },
+    {
+      "at": 26,
+      "op": "prepare",
+      "actor": "B",
+      "gen": 2,
+      "base": 4,
+      "id": "extra",
+      "value": null,
+      "expect": {
+        "status": "budget_end",
+        "revision": 4,
+        "remaining": 0
+      }
+    },
+    {
+      "at": 27,
+      "op": "snapshot",
+      "actor": "admin",
+      "gen": null,
+      "base": 4,
+      "id": null,
+      "value": null,
+      "expect": {
+        "status": "ok",
+        "revision": 4,
+        "remaining": 0
+      }
+    },
+    {
+      "at": 28,
+      "op": "lab_write",
+      "actor": "lab",
+      "gen": null,
+      "base": 4,
+      "id": "trial",
+      "value": "radio",
+      "expect": {
+        "status": "isolated",
+        "revision": 4,
+        "remaining": 0
+      }
+    }
+  ],
+  "final": {
+    "life": [
+      "read1",
+      "read2"
+    ],
+    "research": [
+      "trial"
+    ],
+    "receipts": 2
+  }
+}

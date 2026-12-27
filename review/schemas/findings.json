@@ -1,0 +1,43 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "covered", "not_covered", "findings", "challenges"],
+  "properties": {
+    "summary": { "type": "string" },
+    "covered": { "type": "array", "items": { "type": "string" } },
+    "not_covered": { "type": "array", "items": { "type": "string" } },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "severity", "area", "claim", "impact", "reproduction", "observed", "expected", "executed", "suggestion"],
+        "properties": {
+          "title": { "type": "string" },
+          "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+          "area": { "type": "string" },
+          "claim": { "type": "string" },
+          "impact": { "type": "string" },
+          "reproduction": { "type": "string" },
+          "observed": { "type": "string" },
+          "expected": { "type": "string" },
+          "executed": { "type": "boolean" },
+          "suggestion": { "type": "string" }
+        }
+      }
+    },
+    "challenges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "argument", "experiment"],
+        "properties": {
+          "target": { "type": "string" },
+          "argument": { "type": "string" },
+          "experiment": { "type": "string" }
+        }
+      }
+    }
+  }
+}

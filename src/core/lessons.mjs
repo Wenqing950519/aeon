@@ -1,7 +1,10 @@
 // Lessons: proposed on behalf of a resident, reviewed by the admin, then added to memory.
 import { raiseAlert } from './alerts.mjs';
 import { AeonError, mustFind } from './errors.mjs';
-import { onlyFields, readInteger, readOption, readText } from './input.mjs';
+import { allowLearning } from './identity.mjs';
+import { lengthOf, onlyFields, readInteger, readList, readOption, readText } from './input.mjs';
+import { proposalHash } from './life-history.mjs';
+import { rowsById } from './lookup.mjs';
 import { MEMORY_KINDS, changeMemory, memoryFor } from './memory.mjs';
 import { newId } from './random.mjs';
 import { activeResident, requireActiveResident } from './residents.mjs';
@@ -11,77 +14,131 @@ import { AEON_LOG, transact } from './tx.mjs';
 
 const MAX_PER_TASK = 3;
 const MAX_AUTOMATIC = 200;
+const MOST_AT_ONCE = 200;
+// The note on a lesson that nobody had to look at.
+export const AUTOMATIC = '自動通過';
 
-async function approve(tx, { lesson, resident, text, note, actor }) {
+// Writes lessons of one resident into one new version of the memory. texts: the words that go in, one for each lesson.
+// Resolves to what changes in the row of each.
+async function writeDown(tx, { lessons, texts = lessons.map(({ text }) => text), resident, note, actor, inLife = false }) {
+  await allowLearning(tx.store, resident.id);
   const { items } = await memoryFor(tx.store, resident.id);
-  const item = { id: lesson.id, text, kind: lesson.kind, importance: lesson.importance, source: lesson.source, added: tx.at };
-  const version = await changeMemory(tx, resident, { reason: 'lesson', items: [...items, item], note });
-  tx.event(AEON_LOG, { kind: 'lesson_approved', actor, data: { lesson_id: lesson.id, resident_id: resident.id, memory_version: version.id, edited: text !== lesson.text } });
-  return { status: 'approved', final_text: text, version_id: version.id, note, reviewed_at: tx.at };
+  const added = lessons.map(({ id, kind, importance, source }, index) => ({ id, text: texts[index], kind, importance, source, added: tx.at }));
+  const version = await changeMemory(tx, resident, { reason: 'lesson', items: [...items, ...added], note }, { inLife });
+  return lessons.map((lesson, index) => {
+    tx.event(AEON_LOG, { kind: 'lesson_approved', actor, data: { lesson_id: lesson.id, resident_id: resident.id, memory_version: version.id, edited: texts[index] !== lesson.text } });
+    return { status: 'approved', final_text: texts[index], version_id: version.id, note, reviewed_at: tx.at };
+  });
 }
 
 // Shared by the agent API and the script player. A flagged lesson always waits for a person,
 // even for a resident whose lessons are approved automatically; so does a long one.
 export async function proposeLesson(tx, { task, input, who }) {
   if (!task.resident_id) throw new AeonError('no_resident');
+  await allowLearning(tx.store, task.resident_id);
   const resident = await requireActiveResident(tx, task.resident_id);
-  const earlier = await tx.store.list('lessons', { where: { resident_id: resident.id } });
-  if (earlier.filter((row) => row.source.task_id === task.id).length >= MAX_PER_TASK) throw new AeonError('too_many_lessons');
-  tx.require('lessons', { resident_id: resident.id }, earlier.length);
-
   const text = readText(input, 'text', { max: 500 });
+  if (!task.life) {
+    const earlier = await tx.store.list('lessons', { where: { resident_id: resident.id } });
+    const sameTask = earlier.filter((row) => row.source.task_id === task.id);
+    // Sent again after a lost answer: one lesson, not two.
+    const same = sameTask.find((row) => row.text === text);
+    if (same) return { ...same, replayed: true };
+    if (sameTask.length >= MAX_PER_TASK) throw new AeonError('too_many_lessons');
+    tx.require('lessons', { resident_id: resident.id }, earlier.length);
+  }
+
   const flags = detect(text, { lesson: true });
   const lesson = {
     id: newId(tx.ctx, 'les'), resident_id: resident.id, text,
     kind: readOption(input, 'kind', MEMORY_KINDS, 'lesson'),
     importance: readInteger(input, 'importance', { min: 1, max: 10, fallback: 5 }),
-    source: { world_id: task.world_id, round: task.round, task_id: task.id, via: who.via, client: who.client, model: who.model },
+    source: { world_id: task.world_id, round: task.round, task_id: task.id, via: who.via, client: who.client, model: who.model, ...task.life },
     proposed_by: who.key_id ?? who.via, status: 'pending', flags, created_at: tx.at,
   };
-  tx.event(AEON_LOG, { kind: 'lesson_proposed', actor: who.actor, data: { lesson_id: lesson.id, resident_id: resident.id, task_id: task.id, via: who.via, flags } });
+  const proof = task.life ? { proposal_hash: await proposalHash(lesson) } : {};
+  tx.event(AEON_LOG, { kind: 'lesson_proposed', actor: who.actor, data: { lesson_id: lesson.id, resident_id: resident.id, task_id: task.id, via: who.via, flags, ...proof } });
   for (const rule of flags) {
     await raiseAlert(tx, { rule, world_id: task.world_id, task_id: task.id, key_id: who.key_id, summary: `${resident.name}提出的心得需要留意，請人工審核。`, detail: { lesson_id: lesson.id, text, signs: instructionClasses(text, { lesson: true }) } });
   }
   const { memory_limit: limit } = await readOptions(tx.store);
   const { items } = await memoryFor(tx.store, resident.id);
-  // A tidied memory list from this task still waits for the admin; adding to the old list now would outdate it.
-  const tidying = Boolean(task.result?.report?.memory_items?.length);
-  const automatic = resident.auto_approve && !flags.length && !tidying && text.length <= MAX_AUTOMATIC && items.length < limit;
-  const outcome = automatic ? await approve(tx, { lesson, resident, text, note: '自動通過', actor: SYSTEM }) : {};
+  const automatic = resident.auto_approve && !flags.length && lengthOf(text) <= MAX_AUTOMATIC && items.length < limit
+    && (!task.life || task.life.verification === 'offline');
+  const [outcome] = automatic ? await writeDown(tx, { lessons: [lesson], resident, note: AUTOMATIC, actor: SYSTEM, inLife: Boolean(task.life) }) : [{}];
   const saved = { ...lesson, ...outcome };
   tx.insert('lessons', saved);
   return saved;
 }
 
+const RESULTS = { approve: 'approved', reject: 'rejected' };
+
+const readDecision = (input) => ({ decision: readOption(input, 'decision', Object.keys(RESULTS)), note: readText(input, 'note', { max: 500, fallback: '' }) });
+
+function decline(tx, { id, status, resident_id: resident }, note) {
+  tx.update('lessons', { id, status }, { status: 'rejected', note, reviewed_at: tx.at });
+  tx.event(AEON_LOG, { kind: 'lesson_rejected', actor: ADMIN, data: { lesson_id: id, resident_id: resident, note } });
+}
+
+// The very same answer once more, from a second click or another tab, is no mistake and changes nothing.
+const saysTheSame = (lesson, { decision, text, note }) => lesson.status === RESULTS[decision]
+  && [[text, lesson.final_text], [note, lesson.note]].every(([sent, kept]) => !sent || sent === kept);
+
+// `seen` is how the lesson looked to the admin: still waiting, or declined earlier and wanted after all.
 export async function reviewLesson(ctx, id, input) {
-  onlyFields(input, ['decision', 'text', 'note']);
-  const decision = readOption(input, 'decision', ['approve', 'reject']);
-  const note = readText(input, 'note', { max: 500, fallback: '' });
+  onlyFields(input, ['decision', 'text', 'note', 'seen']);
+  const { decision, note } = readDecision(input);
+  const text = readText(input, 'text', { max: 500, fallback: '' });
+  const seen = readOption(input, 'seen', ['pending', 'rejected'], 'pending');
   await transact(ctx, async (tx) => {
     const lesson = mustFind(await tx.store.get('lessons', { id }), 'lesson');
-    if (lesson.status !== 'pending') throw new AeonError('lesson_reviewed');
-    if (decision === 'approve') {
-      const resident = activeResident(await tx.store.get('residents', { id: lesson.resident_id }));
-      const text = readText(input, 'text', { max: 500, fallback: lesson.text });
-      tx.update('lessons', { id, status: 'pending' }, await approve(tx, { lesson, resident, text, note, actor: ADMIN }));
+    if (saysTheSame(lesson, { decision, text, note })) return;
+    if (lesson.status !== seen) throw new AeonError('lesson_reviewed', lesson);
+    if (decision === 'reject') {
+      decline(tx, lesson, note);
       return;
     }
-    tx.update('lessons', { id, status: 'pending' }, { status: 'rejected', note, reviewed_at: tx.at });
-    tx.event(AEON_LOG, { kind: 'lesson_rejected', actor: ADMIN, data: { lesson_id: id, resident_id: lesson.resident_id, note } });
+    const resident = activeResident(await tx.store.get('residents', { id: lesson.resident_id }));
+    const [change] = await writeDown(tx, { lessons: [lesson], texts: [text || lesson.text], resident, note, actor: ADMIN });
+    tx.update('lessons', { id, status: seen }, change);
   });
   return { lesson: await ctx.store.get('lessons', { id }) };
 }
 
-// The review queue across all residents, newest first.
-export async function listLessons(ctx, status) {
-  const { store } = ctx;
-  const nameById = async (table) => new Map((await store.list(table, { columns: ['id', 'name'] })).map(({ id, name }) => [id, name]));
-  const residents = await nameById('residents');
-  const worlds = await nameById('worlds');
-  const lessons = await store.list('lessons', { where: status ? { status } : {}, order: '-rowid', limit: 500 });
-  return {
-    lessons: lessons.map((lesson) => ({
-      ...lesson, resident_name: residents.get(lesson.resident_id) ?? null, world_name: worlds.get(lesson.source.world_id) ?? null,
-    })),
-  };
+const leave = (lessons, { zh }) => lessons.map(({ id }) => ({ id, reason: zh }));
+
+// As many of these lessons of one resident as there is room for. Resolves to the ones left waiting, with the reason.
+async function approveAll(tx, resident, { lessons, note }) {
+  const [suspicious, plain] = [lessons.filter(({ flags }) => flags.length), lessons.filter(({ flags }) => !flags.length)];
+  const { memory_limit: limit } = await readOptions(tx.store);
+  const { items } = await memoryFor(tx.store, resident.id);
+  const fitting = plain.slice(0, Math.max(0, limit - items.length));
+  const left = [...leave(suspicious, new AeonError('lesson_alone')), ...leave(plain.slice(fitting.length), new AeonError('memory_full', { limit }))];
+  if (!fitting.length) return left;
+  try {
+    const changes = await writeDown(tx, { lessons: fitting, resident: activeResident(resident), note, actor: ADMIN });
+    fitting.forEach(({ id }, index) => tx.update('lessons', { id, status: 'pending' }, changes[index]));
+    return left;
+  } catch (error) {
+    if (!(error instanceof AeonError)) throw error;
+    return [...left, ...leave(fitting, error)];
+  }
+}
+
+// One answer for many. What somebody decided in the meantime stays decided, and `before` counts those.
+export function reviewLessons(ctx, input) {
+  onlyFields(input, ['ids', 'decision', 'note']);
+  const { decision, note } = readDecision(input);
+  const ids = [...new Set(readList(input, 'ids', { min: 1, max: MOST_AT_ONCE }))];
+  return transact(ctx, async (tx) => {
+    const found = await rowsById(tx.store, 'lessons', ids);
+    const waiting = ids.map((id) => mustFind(found.get(id), 'lesson')).filter(({ status }) => status === 'pending');
+    const left = [];
+    if (decision === 'reject') waiting.forEach((lesson) => decline(tx, lesson, note));
+    else {
+      const residents = await rowsById(tx.store, 'residents', waiting.map(({ resident_id: id }) => id));
+      for (const [id, lessons] of Map.groupBy(waiting, (lesson) => lesson.resident_id)) left.push(...await approveAll(tx, residents.get(id), { lessons, note }));
+    }
+    return { done: waiting.length - left.length, left, before: ids.length - waiting.length };
+  });
 }

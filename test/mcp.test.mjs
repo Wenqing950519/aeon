@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { handleMcp } from '../src/mcp/server.mjs';
 import { ORIGIN, claimAll, openAlerts, openBase, runningWorld, world } from './helpers.mjs';
+import { firstMorning, identify, successful } from './life-helpers.mjs';
 
 const MODERN = '2026-07-28';
 const META = 'io.modelcontextprotocol/';
@@ -28,6 +29,28 @@ const modern = (base, key, method, params) => post(base, key, { jsonrpc: '2.0', 
 
 const legacy = (base, key, method, params, headers = { 'mcp-protocol-version': '2025-11-25' }) =>
   post(base, key, { jsonrpc: '2.0', id: 'a', method, ...(params ? { params } : {}) }, { headers });
+
+test('life-only discovery and two-way handoff across both MCP generations and ordinary HTTP', async (t) => {
+  const { base, key, id } = await firstMorning(t);
+  const a = await key('http');
+  const mcp = await base.key({ type: 'life' });
+  const listed = (await modern(base, mcp, 'tools/list')).body.result;
+  assert.deepEqual(listed.tools.map((tool) => tool.name), ['aeon_status', 'report_alert', 'read_guide', 'life_next', 'life_prepare', 'life_commit', 'life_yield']);
+  const prep = await successful(a.prepare(await successful(a.next()), 'first', 'roster'));
+  const saved = await successful(a.commit(prep, { open_question: '平日有人嗎？' }));
+  await successful(a.yieldLife(saved));
+  const b = await call(base, mcp, 'life_next', { request_id: 'test', resident_id: id, max_steps: 1 }, legacy);
+  assert.equal(b.open_question, '平日有人嗎？');
+  const p = await call(base, mcp, 'life_prepare', { ...identify(b), action_id: 'second', kind: 'read', source: 'dropbox', intent: '怎麼寄放？', reason: '先看規則' });
+  for (const { name, inputSchema: { properties, required } } of listed.tools.filter((tool) => /^life_/.test(tool.name))) {
+    assert.deepEqual(['request_id' in properties, required.includes('request_id')], [true, name === 'life_next'], name);
+  }
+  const receipt = await call(base, mcp, 'life_commit', { ...identify(p), request_id: 'test', action_id: p.action_id, result: {} });
+  assert.equal(receipt.revision, 4);
+  await call(base, mcp, 'life_yield', identify(receipt));
+  const back = await successful(a.next());
+  assert.deepEqual(back.evidence.map((item) => item.action_id), ['second', 'first']);
+});
 
 // Calls a tool and returns its result, checking what every tool result must have.
 async function call(base, key, name, input = {}, send = modern) {
@@ -151,7 +174,7 @@ test('requests the server cannot serve get the right protocol error', async (con
     const { status, body } = await post(base, key, text);
     assert.deepEqual([status, body.error.code], [400, code], text);
   }
-  const large = await post(base, key, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { x: 'x'.repeat(300_000) } }));
+  const large = await post(base, key, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { x: 'x'.repeat(1_100_000) } }));
   assert.deepEqual([large.status, large.body.error.data.code], [413, 'too_large']);
 });
 
@@ -266,6 +289,15 @@ test('assignments, releases, alerts and the guide work, and mistakes are explain
   assert.equal((await openAlerts(base, 'ai_report')).length, 1);
   const empty = await call(base, key, 'next_task');
   assert.deepEqual([empty.task, empty.isError], [null, false]);
+
+  // The following task comes along in the same words as when it is asked for.
+  for (const title of ['第一件', '第二件']) await base.must('POST', '/api/tasks', { title, brief: '寫一句話。' });
+  const { task: { id: first } } = await call(base, key, 'next_task');
+  const { next, next_steps: advice } = await call(base, key, 'submit_report', { task_id: first, report: { summary: '寫好了。' }, next: true });
+  assert.deepEqual([next.task.title, next.submit.tool, next.submit.arguments.task_id], ['第二件', 'submit_report', next.task.id]);
+  assert.match(advice, /The following task is in "next"\. .*with submit_report/);
+  const last = await call(base, key, 'submit_report', { task_id: next.task.id, report: { summary: '也寫好了。' }, next: true });
+  assert.deepEqual([last.done, last.next], [true, { task: null }]);
 
   const { guide, text } = await call(base, key, 'read_guide');
   assert.equal(text, guide);

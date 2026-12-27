@@ -7,6 +7,7 @@ import { MEMORY_KIND, SHOP_REFUSAL } from '../words.mjs';
 const TEXT = {
   open: 'AI 會收到什麼',
   closed: 'AI 收到了什麼',
+  comparison: '任務開出時的內容，僅供比對。無法確認 AI 看過哪一份。',
   tabs: { brief: '要做的事', view: '看得到的情況', actions: '可以做的事', resident: '居民', world: '世界' },
   brief: '要做什麼', deliverable: '要交回什麼',
   name: '名字', persona: '個性', role: '角色', values: '在意什麼', boundaries: '底線', memory: '記憶', noMemory: '還沒有記憶。',
@@ -137,7 +138,8 @@ export function packetPanel(ctx, data) {
   const items = Object.entries(parts).filter(([, draw]) => draw).map(([id, draw]) => ({
     id, label: TEXT.tabs[id], draw: () => h('div.task-packet', null, draw(data)),
   }));
-  const title = task.status === 'open' || task.status === 'claimed' ? TEXT.open : TEXT.closed;
+  const closed = task.result?.comparison_only ? TEXT.comparison : TEXT.closed;
+  const title = task.status === 'open' || task.status === 'claimed' ? TEXT.open : closed;
   if (!items.length) return panel({ title, body: emptyState({ text: TEXT.notKept }) });
   return panel({ title, body: tabs({ label: title, items, selected: ctx.query.tab, onSelect: (tab) => ctx.setQuery({ tab }) }) });
 }

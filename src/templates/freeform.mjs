@@ -2,11 +2,13 @@
 // The rulings come from a person or an AI, so this template is recorded but not replayed.
 import { isObject } from '../core/input.mjs';
 import { hasFields, isListOf, isMapOf, isOneOf, isPerSeat, isText, isWhole } from './soundness.mjs';
-import { checkShape, isShortText, listOf, listPeople, needsOther, needsText, personName, refusal } from './shape.mjs';
+import { LEGACY_SEATS, MAX_SEATS, checkShape, compareSeats, isShortText, listOf, listPeople, madeUp, needsOther, needsText, personName, quoted, refusal } from './shape.mjs';
 
 const LIMITS = { do: 600, say: 400, public: 2000, private: 600, notes: 4000, flag: 200, flags: 5 };
 const RECENT_ROUNDS = 5;
 const RECENT_MESSAGES = 20;
+const MAX_STATE_BYTES = 1_800_000;
+const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 
 const SHAPES = { intent: { required: ['do'], optional: ['say', 'to'] }, pass: {} };
 
@@ -32,7 +34,7 @@ const meta = {
   mode: 'rounds',
   hosted: true,
   replayable: false,
-  seats: { min: 1, max: 12, default: 3 },
+  seats: { min: 1, max: MAX_SEATS, default: 3 },
   config: [
     { key: 'setting', label: '情境設定', type: 'text', max: 4000, required: true, help: '這是哪裡、正在發生什麼事、有哪些限制。' },
     { key: 'roles', label: '每位居民扮演的角色', type: 'resident_text', max: 500, default: {}, help: '選填。寫下每位居民在這個情境裡扮演誰、想要什麼。只有他自己和主持人看得到。' },
@@ -50,7 +52,7 @@ const init = ({ config, seats }) => ({
   messages: [],
 });
 
-const seatsOf = (state) => Object.keys(state.names).sort();
+const seatsOf = (state) => Object.keys(state.names).sort(compareSeats);
 
 const people = (state) => seatsOf(state).map((seat) => ({ seat, name: state.names[seat] }));
 
@@ -115,7 +117,10 @@ const hostView = (state, decisions) => ({
 function checkPrivate(state, outcomes) {
   if (!isObject(outcomes)) return refusal('"private" must be an object of seat to text.', undefined, '個別結果（`private`）的格式不對，必須是「居民代號：文字」。');
   for (const [seat, text] of Object.entries(outcomes)) {
-    if (!Object.hasOwn(state.names, seat)) return refusal(`"private" names an unknown seat: ${seat}.`, undefined, `個別結果裡有不存在的居民代號「${seat}」。`);
+    if (!Object.hasOwn(state.names, seat)) {
+      const [name] = madeUp([seat]);
+      return refusal(`"private" names an unknown seat: ${name}.`, undefined, `個別結果裡有不存在的居民代號「${name}」。`);
+    }
     if (!isShortText(text, LIMITS.private)) return refusal(`"private.${seat}" must be text of 1 to ${LIMITS.private} characters.`, undefined, `給${state.names[seat]}的個別結果必須是 1 到 ${LIMITS.private} 個字。`);
   }
   return null;
@@ -123,7 +128,7 @@ function checkPrivate(state, outcomes) {
 
 function checkRuling(state, ruling) {
   if (!isObject(ruling)) return refusal('The ruling must be a JSON object.', undefined, '主持人的決定格式不對。');
-  const extra = Object.keys(ruling).filter((field) => !['public', 'private', 'notes', 'flags'].includes(field));
+  const extra = madeUp(Object.keys(ruling).filter((field) => !['public', 'private', 'notes', 'flags'].includes(field)));
   if (extra.length) return refusal(`Unknown fields: ${extra.join(', ')}.`, undefined, `主持人的決定裡有不需要的欄位：${extra.map((field) => `\`${field}\``).join('、')}。`);
   const { notes = '', flags = [] } = ruling;
   if (typeof notes !== 'string' || notes.length > LIMITS.notes) return refusal(`"notes" must be text of at most ${LIMITS.notes} characters.`, undefined, `世界筆記（\`notes\`）不能超過 ${LIMITS.notes} 個字。`);
@@ -133,11 +138,25 @@ function checkRuling(state, ruling) {
   return needsText(ruling, 'public', LIMITS.public) ?? checkPrivate(state, ruling.private ?? {});
 }
 
+// A world's configuration and working state share a storage row. The complete
+// dialogue and rulings remain in the event log when old turns leave this window.
+function keepRecent(state) {
+  if (Object.keys(state.names).length <= LEGACY_SEATS) return;
+  const room = MAX_STATE_BYTES - bytes({ roles: state.roles, setting: state.setting });
+  while (state.narration.length > 1 && bytes(state) > room) {
+    const first = state.narration.length > RECENT_ROUNDS ? state.narration.length - RECENT_ROUNDS : 1;
+    state.narration = state.narration.slice(first);
+    const visible = (entry) => entry.round >= state.narration[0].round;
+    state.messages = state.messages.filter(visible);
+    for (const seat of Object.keys(state.outcomes)) state.outcomes[seat] = state.outcomes[seat].filter(visible);
+  }
+}
+
 function settle(before, decisions, rng, ruling) {
   const state = structuredClone(before);
   state.round += 1;
   const { round } = state;
-  const seats = Object.keys(decisions).sort();
+  const seats = Object.keys(decisions).sort(compareSeats);
   for (const seat of seats) {
     const { say, to = null } = decisions[seat];
     if (say) state.messages.push({ round, from: seat, to, text: say });
@@ -146,22 +165,27 @@ function settle(before, decisions, rng, ruling) {
   const outcomes = ruling.private ?? {};
   for (const [seat, text] of Object.entries(outcomes)) state.outcomes[seat].push({ round, text });
   if (ruling.notes) state.notes = ruling.notes;
+  keepRecent(state);
   const results = Object.fromEntries(seats.map((seat) => [seat, { kind: decisions[seat].kind, outcome: outcomes[seat] ? 'answered' : 'public' }]));
   return { state, results, events: [] };
 }
 
-function board(state, names) {
+function board(state, names, decisions) {
   const seats = seatsOf(state);
+  const speakers = decisions?.length
+    ? decisions.filter(({ round, action }) => round <= state.round && action.say).map(({ seat }) => seat)
+    : state.messages.map(({ from }) => from);
+  const counts = Map.groupBy(speakers, (seat) => seat);
   const named = (message) => ({ ...message, from_name: names[message.from], to_name: message.to && names[message.to] });
   return {
     metrics: [
       { id: 'rounds', label: '已完成的回合', value: state.round, unit: '回合' },
-      { id: 'messages', label: '說過的話', value: state.messages.length, unit: '句' },
+      { id: 'messages', label: '說過的話', value: speakers.length, unit: '句' },
     ],
     charts: [
       {
         id: 'speech', title: '每位居民說了幾句話', type: 'bar', x: seats.map((seat) => names[seat]), x_label: '居民', y_label: '句',
-        series: [{ name: '發言', values: seats.map((seat) => state.messages.filter((message) => message.from === seat).length) }],
+        series: [{ name: '發言', values: seats.map((seat) => counts.get(seat)?.length ?? 0) }],
       },
     ],
     tables: [{ id: 'notes', title: '世界筆記', columns: ['內容'], rows: state.notes ? [[state.notes]] : [] }],
@@ -175,21 +199,22 @@ const recent = (entries) => entries.slice(-RECENT_ROUNDS).map((entry) => `第 ${
 
 const tellSetting = (state) => [
   `情境：${state.setting}`,
-  ...(state.notes ? [`世界筆記：${state.notes}`] : []),
+  ...(state.notes ? [`世界筆記：${quoted(state.notes)}`] : []),
   ...listOf('最近發生的事：', recent(state.narration)),
 ];
 
-// The view in plain Chinese lines.
+// The view in plain Chinese lines. What everybody heard and what was whispered are two lists: the first reads the same
+// for all residents.
 function tell(state, seat, names) {
   const { messages, your_role: role } = view(state, seat);
-  const call = (code) => (code === seat ? '你' : personName(code, names));
-  const heard = ({ round, from, to, text: said }) => `第 ${round} 回合，${call(from)}${to ? `私下對${call(to)}說` : '公開說'}：${said}`;
+  const whispered = ({ round, from, to, text: said }) => `第 ${round} 回合，${personName(from, names)}對${personName(to, names)}說：${said}`;
   return [
     ...tellSetting(state),
     ...(role ? [`你在這個情境裡的角色：${role}`] : []),
-    ...listPeople(seatsOf(state), { seat, names }),
+    ...listPeople(seatsOf(state), names),
     ...listOf('只有你知道的事：', recent(state.outcomes[seat])),
-    ...listOf('聽到和說過的話：', messages.map(heard)),
+    ...listOf('大家都聽到的話：', messages.filter(({ to }) => !to).map(({ round, from, text: said }) => `第 ${round} 回合，${personName(from, names)}說：${said}`)),
+    ...listOf('私下說的話，只有說的人和聽的人知道：', messages.filter(({ to }) => to).map(whispered)),
   ];
 }
 

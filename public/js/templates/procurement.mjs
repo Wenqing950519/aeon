@@ -44,7 +44,7 @@ const OUTCOME = {
 };
 
 const PHASES = ['catalog', 'quote', 'commit', 'finish'];
-const STEP_NAMES = { catalog: '查目錄', quote: '報價', commit: '下單', orders: '查訂單', finish: '結束' };
+export const STEP_NAMES = { catalog: '查目錄', quote: '報價', commit: '下單', orders: '查訂單', finish: '結束' };
 const CATEGORIES = { shop: '用品', travel: '旅行', cloud: '雲端' };
 
 // The tab each world was left on, kept while the board redraws.

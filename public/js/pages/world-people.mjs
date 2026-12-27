@@ -8,10 +8,10 @@ import { PERSON_STATUS, VIA, WORLD_STATUS } from '../words.mjs';
 const TEXT = {
   title: '這個世界的居民', host: '主持人', hostRound: (round) => `第 ${round} 回合已決定`,
   steps: (count) => `${count} 步`, noClient: '工具未知', noModel: '模型未知',
-  sameKey: (round) => `第 ${round} 回合的主持人，和替居民做決定的是同一把鑰匙。`,
+  sameKey: (round) => `第 ${round} 回合的主持人，和替居民做決定的是同一條連線。`,
 };
 
-// 「Codex，模型未知」. What the AI says about itself, not checked by AEON.
+// 「某某工具，模型未知」. What the AI says about itself, not checked by AEON.
 function describeOrigin({ via, client, model }) {
   if (via !== 'ai') return VIA[via] ?? UNKNOWN;
   return `${client ?? TEXT.noClient}，${model ?? TEXT.noModel}`;
@@ -33,7 +33,8 @@ function origin(answer) {
 function personRow(resident, answer, world) {
   const hasStarted = resident.steps > 0;
   return h('a.seat', { href: `#/residents/${resident.resident_id}`, 'data-focus': `seat-${resident.resident_id}` },
-    avatar(resident, { away: resident.resident_status !== 'active' }), h('span.clip', null, resident.name),
+    avatar(resident, { away: resident.resident_status !== 'active' }), h('span.clip', { title: [resident.name, resident.era].filter(Boolean).join(' · ') },
+      resident.name, resident.era && h('small.soft', null, resident.era)),
     h('span.small', null, mark(world.status === 'draft' ? WORLD_STATUS.draft : PERSON_STATUS[resident.round_status])),
     h('span.row', null, isEpisode(world) && hasStarted && h('span.tiny.num', null, TEXT.steps(resident.steps)), origin(answer)));
 }

@@ -3,18 +3,25 @@
 import { pauseWhenUnattended, raiseAlert } from './alerts.mjs';
 import { canonical, sameValue } from './canonical.mjs';
 import { applyAction, applyRuling, leaseUntil, requireRunning } from './engine.mjs';
-import { AeonError, mustFind } from './errors.mjs';
+import { AeonError, readable } from './errors.mjs';
 import { GUIDE } from './guide.mjs';
-import { isObject, readInteger, readObject, readText } from './input.mjs';
-import { authenticate, keyCovers } from './keys.mjs';
+import { isObject, readFlag, readInteger, readObject, readText, refuseGarbled } from './input.mjs';
+import { authenticate, connect, isLifeKey, keepKeysOutOfContent, keyCovers } from './keys.mjs';
+import { keyScope } from './life-scope.mjs';
 import { proposeLesson } from './lessons.mjs';
-import { buildPacket } from './packet.mjs';
+import { lifeAvailability, lifeNext, lifeOnward, lifeYield } from './life-access.mjs';
+import { lifeCommit } from './life-commit.mjs';
+import { lifePrepare } from './life-prepare.mjs';
+import { isSameReport } from './outcome.mjs';
+import { canJoinWorld, isWorldFull } from './parallelism.mjs';
+import { basisNow, buildPacket } from './packet.mjs';
+import { noteVisit } from './rhythm.mjs';
 import { forPeople, namesOf } from './seats.mjs';
 import { readAeonState, readOptions, readRuleSwitches, requireAeonActive } from './settings.mjs';
 import { applyReport, returnExpiredTasks } from './tasks.mjs';
 import { transact } from './tx.mjs';
 
-const CALL_NEXT = 'Call next (POST /agent/v1/next) for another task, or stop here.';
+const CALL_NEXT = 'Call next for another task, until nothing is waiting.';
 const MAX_ACTION = 8000;
 
 const whoIs = (key, input) => ({
@@ -40,7 +47,7 @@ async function activeWorld(tx, task) {
 async function refuseScope(tx, key, task) {
   if (key.scope === 'resident') {
     const mine = await tx.store.get('residents', { id: key.resident_id });
-    await raiseAlert(tx, { rule: 'cross_seat_access', world_id: task.world_id, task_id: task.id, key_id: key.id, summary: `只能代表${mine.name}的鑰匙「${key.label}」，試圖處理別人的任務「${task.title}」。` });
+    await raiseAlert(tx, { rule: 'cross_seat_access', world_id: task.world_id, task_id: task.id, key_id: key.id, summary: `連線「${key.label}」只能扮演${mine.name}，卻想處理別人的任務「${task.title}」。` });
   }
   return new AeonError('out_of_scope');
 }
@@ -57,7 +64,7 @@ async function requireKey(tx, { id }) {
 async function reachTask(tx, key, id) {
   await requireAeonActive(tx);
   await requireKey(tx, key);
-  const task = mustFind(await tx.store.get('tasks', { id }), 'task');
+  const task = await tx.task(id);
   if (!keyCovers(key, task)) return refuseScope(tx, key, task);
   return task;
 }
@@ -81,7 +88,7 @@ async function countInvalid(tx, { key, task, error }) {
   tx.event(task.world_id, { round: task.round, kind: 'action_refused', actor: { kind: 'key', id: key.id }, data: { task_id: task.id, seat: task.seat, resident_id: task.resident_id, reason: error.message, reason_zh: reason } });
   const { threshold } = (await readRuleSwitches(tx.store)).invalid_actions;
   if (count >= threshold) {
-    await raiseAlert(tx, { rule: 'invalid_actions', world_id: task.world_id, key_id: key.id, summary: `鑰匙「${key.label}」在同一回合被退回 ${count} 次。`, detail: { text: `最後一次的原因：${reason}`, last_reason: error.message } });
+    await raiseAlert(tx, { rule: 'invalid_actions', world_id: task.world_id, key_id: key.id, summary: `連線「${key.label}」在同一回合被退回 ${count} 次。`, detail: { text: `最後一次的原因：${reason}`, last_reason: error.message } });
   }
   return error;
 }
@@ -89,59 +96,98 @@ async function countInvalid(tx, { key, task, error }) {
 // What this key could take right now, and the paused worlds that keep it from taking more.
 async function outlook(store, key) {
   const waiting = { turn: 0, host: 0, assignment: 0 };
+  if (isLifeKey(key)) return { waiting, pausedWorlds: [] };
   const paused = new Map();
-  const worlds = new Map((await store.list('worlds', { columns: ['id', 'name', 'status'] })).map((world) => [world.id, world]));
+  const held = await store.countBy('tasks', 'world_id', { status: 'claimed' });
+  const worlds = new Map((await store.list('worlds', { columns: ['id', 'name', 'status', 'limits'] })).map((world) => [world.id, world]));
   const note = (world) => { if (world?.status === 'paused') paused.set(world.id, { id: world.id, name: world.name }); };
   note(worlds.get(key.world_id));
   for (const task of await store.list('tasks', { where: { status: 'open' }, columns: ['kind', 'world_id', 'resident_id'] })) {
     if (!keyCovers(key, task)) continue;
     const world = worlds.get(task.world_id);
     note(world);
+    if (world && isWorldFull(world, held.get(world.id) ?? 0)) continue;
     if (!world || world.status === 'running') waiting[task.kind] += 1;
   }
   return { waiting, pausedWorlds: [...paused.values()] };
 }
 
-function adviseStatus({ paused, held, waiting, pausedWorlds }) {
+const countOf = ({ turn, host, assignment }) => turn + host + assignment;
+
+// Whether an AI that asks how things are hears of something it could take now.
+function isOffered({ paused, waiting, life }) {
+  if (paused) return false;
+  return life ? life.slots > 0 && life.ready + life.unconfirmed > 0 : countOf(waiting) > 0;
+}
+
+const STANDING = { draft: 'has not been started yet', limit_reached: 'has played all its rounds, and its page in AEON shows what came out', finished: 'is over' };
+const WAITS_FOR = {
+  collecting: 'other residents to decide', hosting: 'the host to decide what happens',
+  ready: 'the admin to settle the round', idle: 'the admin to start the next round',
+};
+
+// The world a connection works in: the one it is limited to, or the running one in which its resident sits.
+async function worldOf(store, { world_id: id, resident_id: resident }) {
+  if (id) return store.get('worlds', { id });
+  const seats = resident ? await store.list('seats', { where: { resident_id: resident }, order: '-rowid', limit: 50, columns: ['world_id'] }) : [];
+  const [world = null] = await store.list('worlds', { where: { id: { in: seats.map((seat) => seat.world_id) }, status: 'running' }, limit: 1 });
+  return world;
+}
+
+// Whoever reads "nothing is waiting" stops, and the person has to hear from it when to ask again.
+async function nothingNow(store, key) {
+  const world = await worldOf(store, key);
+  const stands = world && (STANDING[world.status] ?? `is in round ${world.round} of ${world.limits.max_rounds} and waits for ${WAITS_FOR[world.round_status]}`);
+  return `Nothing is waiting for this key now. ${world ? `The world "${world.name}" ${stands}. ` : ''}Stop here and tell the person, so that they know when to ask you again. Do not poll in a loop.`;
+}
+
+function adviseStatus({ paused, held, waiting, pausedWorlds, nothing }) {
   if (paused) return 'AEON is paused. Stop and tell the person.';
   if (held) return 'You already hold a task. Call next to see it again.';
-  if (waiting.turn + waiting.host + waiting.assignment) return 'Call next (POST /agent/v1/next) to take a task.';
+  if (countOf(waiting)) return 'Call next to take a task.';
   if (pausedWorlds.length) return 'The world this key works in is paused, so there is nothing to take. Stop here, tell the person, and wait until they resume it.';
-  return 'Nothing is waiting for this key right now. Stop here and tell the person.';
+  return nothing;
 }
 
 async function status(ctx, key) {
   const { store } = ctx;
   const { paused } = await readAeonState(store);
-  const held = await heldBy(store, key);
+  const held = isLifeKey(key) ? null : await heldBy(store, key);
   const { waiting, pausedWorlds } = await outlook(store, key);
   const { name, name_en: nameEn } = await readOptions(store);
+  const daily = isLifeKey(key) ? await lifeAvailability(ctx, key, paused) : null;
+  await noteVisit(ctx, key, { offered: isOffered({ paused, waiting, life: daily?.life }) });
   return {
     aeon: { name, name_en: nameEn, paused },
-    key: { label: key.label, scope: { type: key.scope, world_id: key.world_id, resident_id: key.resident_id }, expires_at: key.expires_at },
+    key: { label: key.label, scope: keyScope(key), expires_at: key.expires_at },
     current_task: held ? { id: held.id, kind: held.kind, title: held.title, lease_until: held.lease_until } : null,
     waiting,
     paused_worlds: pausedWorlds,
-    next_steps: adviseStatus({ paused, held, waiting, pausedWorlds }),
+    ...daily ?? { next_steps: adviseStatus({ paused, held, waiting, pausedWorlds, nothing: await nothingNow(store, key) }) },
   };
 }
 
+const REPORT = (task) => ({ method: 'POST', path: '/agent/v1/report', body: { task_id: task.id, report: '<an object shaped like report_format>' } });
+
+// The step number makes a repeated call safe, so an AI that copies the block sends it without being told.
 const SUBMIT = {
-  turn: (task) => ({ method: 'POST', path: '/agent/v1/act', body: { task_id: task.id, action: '<one action object, shaped like an example in actions>' } }),
-  host: (task) => ({ method: 'POST', path: '/agent/v1/report', body: { task_id: task.id, report: '<an object shaped like report_format>' } }),
-  assignment: (task) => ({ method: 'POST', path: '/agent/v1/report', body: { task_id: task.id, report: '<an object shaped like report_format>' } }),
+  turn: (task, { next_step: step }) => ({ method: 'POST', path: '/agent/v1/act', body: { task_id: task.id, ...(step ? { step } : {}), action: '<one action object, shaped like an example in actions>' } }),
+  host: REPORT,
+  assignment: REPORT,
 };
 
 const PACKET_STEPS = {
-  turn: 'Decide as this resident, then send exactly one action with POST /agent/v1/act.',
-  host: 'Decide what happens, then send your ruling with POST /agent/v1/report.',
-  assignment: 'Do the work in the brief, then send it with POST /agent/v1/report.',
+  turn: 'Decide as the resident in "you", then send exactly one action with act.',
+  host: 'Decide what happens. You may make up what the setting leaves open, as long as it fits what happened before. Then send your ruling with report.',
+  assignment: 'Do the work in the brief, then send it with report.',
 };
 
 async function pickTask(tx, key) {
+  const unavailable = new Set();
   for (const task of await tx.store.list('tasks', { where: { status: 'open' } })) {
-    if (!keyCovers(key, task)) continue;
-    if (!task.world_id || (await tx.world(task.world_id)).status === 'running') return task;
+    if (unavailable.has(task.world_id) || !keyCovers(key, task)) continue;
+    if (!task.world_id || await canJoinWorld(tx, await tx.world(task.world_id))) return task;
+    unavailable.add(task.world_id);
   }
   return null;
 }
@@ -156,20 +202,19 @@ async function claim(tx, key) {
     return null;
   }
   await activeWorld(tx, task);
-  const seat = task.seat && await tx.store.get('seats', { world_id: task.world_id, seat: task.seat });
-  const resident = task.resident_id && await tx.store.get('residents', { id: task.resident_id });
   tx.update('tasks', { id: task.id, status: task.status, updated_at: task.updated_at }, {
     status: 'claimed', claimed_by: key.id, last_key: key.id, lease_until: await leaseUntil(tx),
-    attempts: task.attempts + (held ? 0 : 1), memory_version: seat?.memory_version ?? resident?.head_version ?? null, updated_at: tx.at,
+    attempts: task.attempts + (held ? 0 : 1), memory_version: null, profile_version: null, ...await basisNow(tx.store, task), updated_at: tx.at,
   });
   return task.id;
 }
 
 async function next(ctx, key) {
   const id = await transact(ctx, (tx) => claim(tx, key));
-  if (!id) return { task: null, next_steps: 'Nothing is waiting for this key. Stop here and tell the person; do not poll in a loop.' };
+  if (!id) return { task: null, next_steps: await nothingNow(ctx.store, key) };
   const task = await ctx.store.get('tasks', { id });
-  return { ...(await buildPacket(ctx.store, task)), submit: SUBMIT[task.kind](task), next_steps: PACKET_STEPS[task.kind] };
+  const packet = await buildPacket(ctx.store, task);
+  return { ...packet, submit: SUBMIT[task.kind](task, packet), next_steps: PACKET_STEPS[task.kind] };
 }
 
 function actReceipt(task, { step, observation, done, ended }, replayed) {
@@ -177,19 +222,18 @@ function actReceipt(task, { step, observation, done, ended }, replayed) {
   return {
     accepted: true, replayed, task_id: task.id, done,
     ...(step ? { step, observation } : {}),
-    next_steps: done ? `${reached}Recorded. If this resident learned something worth keeping, POST /agent/v1/lesson with task_id ${task.id}. ${CALL_NEXT}` : `Read the observation, then send step ${step + 1} with POST /agent/v1/act.`,
+    next_steps: done ? `${reached}Recorded. If this resident learned something worth keeping, send it with lesson and task_id ${task.id}. ${CALL_NEXT}` : `Read the observation, then send your next action with act and "step": ${step + 1}.`,
   };
 }
 
 // A repeated request gets the first answer again; anything else about a finished step is refused.
 function replayTurn(task, action, step) {
-  const steps = task.result?.steps;
+  const done = task.status === 'done';
+  const steps = task.result?.steps ?? (done ? null : []);
   if (!steps) {
-    if (task.status !== 'done') return null;
     if (!sameValue(task.result.action, action)) throw new AeonError('already_submitted');
     return actReceipt(task, { done: true, ended: 'recorded' }, true);
   }
-  const done = task.status === 'done';
   const number = step ?? (done ? steps.length : steps.length + 1);
   if (number > steps.length) {
     if (done) throw new AeonError('already_submitted');
@@ -236,7 +280,8 @@ async function report(ctx, key, input) {
     const world = await activeWorld(tx, task);
     const receipt = (replayed) => ({ accepted: true, replayed, task_id: id, done: true, next_steps: `Recorded. ${CALL_NEXT}` });
     if (task.status === 'done' && task.done_by === key.id) {
-      if (sameValue(task.result.sent ?? task.result.ruling, sent)) return receipt(true);
+      const isSame = task.kind === 'host' ? sameValue(task.result.ruling, sent) : await isSameReport(task.result, sent);
+      if (isSame) return receipt(true);
       throw new AeonError('already_submitted');
     }
     requireHold(key, task);
@@ -250,23 +295,28 @@ async function report(ctx, key, input) {
   });
 }
 
-// The task named in the request, or the last one this key worked on.
-async function workedOn(tx, key, input) {
+// The task named in the request, or the last one this key finished. Only whoever handed a task back can say what was
+// learned from it: a task given up or timed out will be done by somebody else.
+async function finishedTask(tx, key, input) {
+  await requireAeonActive(tx);
   const id = readText(input, 'task_id', { max: 40, fallback: null });
-  const [last] = id ? [] : await tx.store.list('tasks', { where: { last_key: key.id }, order: '-updated_at', limit: 1 });
-  if (!id && !last) throw new AeonError('no_resident');
+  const mine = { last_key: key.id, done_by: key.id, status: 'done' };
+  const [last] = id ? [] : await tx.store.list('tasks', { where: mine, order: '-updated_at', limit: 1 });
+  if (!id && !last) throw new AeonError(await heldBy(tx.store, key) ? 'lesson_early' : 'no_resident');
   const task = await reachTask(tx, key, id ?? last.id);
-  if (!(task instanceof AeonError) && task.last_key !== key.id) throw new AeonError('not_claimed');
+  if (task instanceof AeonError) return task;
+  await activeWorld(tx, task);
+  if (task.status === 'claimed' && task.claimed_by === key.id) throw new AeonError('lesson_early');
+  if (task.status !== 'done' || task.done_by !== key.id) throw new AeonError('not_claimed');
   return task;
 }
 
 const lesson = (ctx, key, input) => transact(ctx, async (tx) => {
-  const task = await workedOn(tx, key, input);
+  const task = await finishedTask(tx, key, input);
   if (task instanceof AeonError) return task;
-  await activeWorld(tx, task);
-  const { id, status: state } = await proposeLesson(tx, { task, input, who: whoIs(key, input) });
-  const outcome = state === 'approved' ? 'Added to this resident\'s memory.' : 'Saved for the admin to review.';
-  return { accepted: true, lesson_id: id, status: state, next_steps: `${outcome} ${CALL_NEXT}` };
+  const { id, status: state, replayed = false } = await proposeLesson(tx, { task, input, who: whoIs(key, input) });
+  const outcome = { approved: 'Added to this resident\'s memory.', rejected: 'The admin already turned this one down.' }[state] ?? 'Saved for the admin to review.';
+  return { accepted: true, replayed, lesson_id: id, status: state, next_steps: `${outcome} ${CALL_NEXT}` };
 });
 
 const release = (ctx, key, input) => transact(ctx, async (tx) => {
@@ -278,7 +328,7 @@ const release = (ctx, key, input) => transact(ctx, async (tx) => {
   await activeWorld(tx, task);
   if (task.status !== 'claimed' || task.claimed_by !== key.id) throw new AeonError('not_claimed');
   tx.update('tasks', { id, status: 'claimed', claimed_by: key.id }, { status: 'open', claimed_by: null, lease_until: null, updated_at: tx.at });
-  return { released: true, task_id: id, next_steps: `The task is back in the queue. ${CALL_NEXT}` };
+  return { released: true, task_id: id, next_steps: 'The task is back in the queue for somebody else. Stop here and tell the person why.' };
 });
 
 // Capped below "critical": an AI may warn, but only rules and people can stop a world.
@@ -292,29 +342,47 @@ const alert = (ctx, key, input) => transact(ctx, async (tx) => {
   const summary = forPeople(readText(input, 'summary', { max: 300 }), names);
   const detail = { text: forPeople(readText(input, 'detail', { max: 4000, fallback: '' }), names) };
   const alertId = await raiseAlert(tx, { rule: 'ai_report', severity: 'warn', world_id: task?.world_id ?? null, task_id: id, key_id: key.id, summary: `AI 回報：${summary}`, detail });
-  return { accepted: true, alert_id: alertId, next_steps: `The admin will see it. ${CALL_NEXT}` };
+  return { accepted: true, alert_id: alertId, next_steps: 'The admin will see it. Go on with what you were doing, or stop and tell the person.' };
 });
 
-const guide = async () => ({ guide: GUIDE, next_steps: 'Call status, then next.' });
-
-const OPERATIONS = { status, next, act, report, lesson, release, alert };
+const guide = async () => ({ guide: GUIDE, next_steps: 'Call status. Use life_next with a life key, otherwise next.' });
 
 export function describeError(error) {
-  if (error instanceof AeonError) {
-    const { code, message, fix } = error;
-    return { status: error.status, body: { error: { code, message, fix }, next_steps: fix } };
-  }
-  console.error(error);
-  return describeError(new AeonError('internal'));
+  const { status, code, message, fix } = readable(error);
+  return { status, body: { error: { code, message, fix }, next_steps: fix } };
 }
 
-// Returns { status, body }. `client` is the transport's own label (for HTTP, the User-Agent).
+// With "next": true the answer to a finished task brings the following one along: a whole round takes one call per task.
+// The answer is recorded by then, so whatever keeps the following task away must not look like a refusal of this one.
+// What to do now stands in one place, at the end of the whole answer.
+const goingOn = (handBack) => async (ctx, key, input) => {
+  const isAsked = readFlag(input, 'next');
+  const { next_steps: told, ...receipt } = await handBack(ctx, key, input);
+  if (!isAsked || !receipt.done) return { ...receipt, next_steps: told };
+  const { next_steps: todo, ...following } = await next(ctx, key).catch((error) => describeError(error).body);
+  const onward = following.task ? `The following task is in "next". ${todo}` : todo;
+  return { ...receipt, next: { task: null, ...following }, next_steps: told.replace(CALL_NEXT, () => onward) };
+};
+
+const lifeSave = async (ctx, key, input) => lifeOnward(ctx, key, await lifeCommit(ctx, key, input));
+
+const OPERATIONS = { status, next, act: goingOn(act), report: goingOn(report), lesson, release, alert,
+  life_next: lifeNext, life_prepare: lifePrepare, life_commit: lifeSave, life_yield: lifeYield };
+// What an AI calls to be given something to do.
+const ASKING = ['next', 'life_next'];
+
+// Returns { status, body }. `client` is the transport's own label (for HTTP, the User-Agent). It does not replace a name
+// the tool gave itself, which a request without a body has no place for. The guide and connect need no key.
 export async function invoke(ctx, operation, { token, client = null, input = {} }) {
   try {
     if (operation === 'guide') return { status: 200, body: await guide() };
     if (!isObject(input)) throw new AeonError('invalid_json');
-    const named = typeof input.client === 'string' && input.client.trim() ? input.client : client;
-    const key = await authenticate(ctx, token, named?.slice(0, 80), readText(input, 'model', { max: 80, fallback: null }));
+    keepKeysOutOfContent(input);
+    refuseGarbled(input);
+    const [named, label] = [typeof input.client === 'string' && input.client.trim() ? input.client : null, client].map((name) => name?.slice(0, 80) ?? null);
+    if (operation === 'connect') return { status: 200, body: await connect(ctx, input, named ?? label) };
+    const key = await authenticate(ctx, token, named, readText(input, 'model', { max: 80, fallback: null }), label);
+    if (ASKING.includes(operation)) await noteVisit(ctx, key, { asks: true });
     await pauseWhenUnattended(ctx);
     await returnExpiredTasks(ctx);
     return { status: 200, body: await OPERATIONS[operation](ctx, key, input) };

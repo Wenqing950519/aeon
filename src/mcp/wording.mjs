@@ -5,6 +5,7 @@
 export const TOOL_NAMES = {
   status: 'aeon_status', next: 'next_task', act: 'submit_action', report: 'submit_report',
   lesson: 'propose_lesson', release: 'release_task', alert: 'report_alert', guide: 'read_guide',
+  life_next: 'life_next', life_prepare: 'life_prepare', life_commit: 'life_commit', life_yield: 'life_yield',
 };
 
 const ANY = Object.keys(TOOL_NAMES).join('|');

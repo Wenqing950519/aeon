@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["finished", "answer", "steps", "stuck", "unclear_words", "wrong_turns", "would_ask", "liked", "ease", "one_change"],
+  "properties": {
+    "finished": { "type": "boolean" },
+    "answer": { "type": "string" },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["did", "expected", "saw"],
+        "properties": { "did": { "type": "string" }, "expected": { "type": "string" }, "saw": { "type": "string" } }
+      }
+    },
+    "stuck": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["screen", "what_happened", "how_i_got_out", "severity"],
+        "properties": {
+          "screen": { "type": "string" },
+          "what_happened": { "type": "string" },
+          "how_i_got_out": { "type": "string" },
+          "severity": { "type": "string", "enum": ["blocked", "slowed", "annoyed"] }
+        }
+      }
+    },
+    "unclear_words": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["word", "screen", "my_guess"],
+        "properties": { "word": { "type": "string" }, "screen": { "type": "string" }, "my_guess": { "type": "string" } }
+      }
+    },
+    "wrong_turns": { "type": "array", "items": { "type": "string" } },
+    "would_ask": { "type": "array", "items": { "type": "string" } },
+    "liked": { "type": "array", "items": { "type": "string" } },
+    "ease": { "type": "integer", "minimum": 1, "maximum": 7 },
+    "one_change": { "type": "string" }
+  }
+}

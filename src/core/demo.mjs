@@ -1,11 +1,14 @@
 // Demo data. Residents and worlds are written here; every number they show comes from playing
 // them through the real engine with the script player.
+import { sortSample } from './demo-work.mjs';
 import { AeonError } from './errors.mjs';
+import { onlyFields, readList } from './input.mjs';
 import { proposeLesson } from './lessons.mjs';
+import { dropPrompt } from './life-hold.mjs';
 import { createResident } from './residents.mjs';
 import { AS_SCRIPT, playRound } from './script-player.mjs';
 import { ADMIN, requireAeonActive } from './settings.mjs';
-import { AEON_LOG, transact } from './tx.mjs';
+import { AEON_LOG, previewCommand, transact } from './tx.mjs';
 import { createWorld, startWorld } from './worlds.mjs';
 
 const DEMO = { demo: true };
@@ -67,32 +70,45 @@ export async function seedDemo(ctx) {
   return { residents: ids, worlds: { harbor, freeform: lighthouse, procurement: shop } };
 }
 
-// Removes demo worlds and demo residents with everything attached to them. A demo resident who
-// joined a world the admin made is kept, because that world still needs them.
-export async function clearDemo(ctx) {
+const told = ({ goes, kept }) => ({ removed: { worlds: goes.worlds.length, residents: goes.residents.length }, kept });
+
+// What clearing would do right now, so that a person can look before they decide.
+export const previewClearing = (ctx) => previewCommand(ctx, async (tx) => {
+  const sorted = await sortSample(tx);
+  return { ...told(sorted), preview: sorted.preview };
+});
+
+function removeWorld(tx, id) {
+  for (const table of ['tasks', 'seats', 'events', 'alerts']) tx.remove(table, { world_id: id });
+  tx.remove('pieces', { owner: id });
+  tx.updateAny('keys', { world_id: id, revoked_at: null }, { revoked_at: tx.at });
+  tx.remove('worlds', { id });
+}
+
+function removeResident(tx, id) {
+  dropPrompt(tx, id);
+  for (const table of ['lessons', 'memory_versions', 'tasks', 'origins']) tx.remove(table, { resident_id: id });
+  tx.remove('pieces', { owner: id });
+  tx.updateAny('keys', { resident_id: id, revoked_at: null }, { revoked_at: tx.at });
+  tx.remove('residents', { id });
+}
+
+// Removes the sample worlds and residents with everything attached to them. One that a person worked with stays, with the
+// reason, unless they name it in `also`: demo-work.mjs decides. The button to clear is there as long as one could go.
+export async function clearDemo(ctx, input) {
+  onlyFields(input, ['also', 'preview']);
+  const also = readList(input, 'also', { max: 500, fallback: [] });
   return transact(ctx, async (tx) => {
-    const worlds = (await tx.store.list('worlds', { where: { demo: true } })).map((world) => world.id);
-    const kept = [];
-    const removed = [];
-    for (const { id, name } of await tx.store.list('residents', { where: { demo: true } })) {
-      const seats = await tx.store.list('seats', { where: { resident_id: id } });
-      tx.require('seats', { resident_id: id }, seats.length);
-      const busy = seats.some((seat) => !worlds.includes(seat.world_id));
-      if (busy) kept.push({ id, name });
-      else removed.push(id);
-    }
-    for (const id of worlds) {
-      for (const table of ['tasks', 'seats', 'events', 'alerts']) tx.remove(table, { world_id: id });
-      tx.updateAny('keys', { world_id: id, revoked_at: null }, { revoked_at: tx.at });
-      tx.remove('worlds', { id });
-    }
-    for (const id of removed) {
-      for (const table of ['lessons', 'memory_versions', 'tasks']) tx.remove(table, { resident_id: id });
-      tx.updateAny('keys', { resident_id: id, revoked_at: null }, { revoked_at: tx.at });
-      tx.remove('residents', { id });
-    }
-    tx.remove('settings', { key: 'demo' });
-    tx.event(AEON_LOG, { kind: 'demo_cleared', actor: ADMIN, data: { worlds: worlds.length, residents: removed.length } });
-    return { removed: { worlds: worlds.length, residents: removed.length }, kept };
+    const mark = await tx.store.get('changes', { id: 'contents' });
+    if (mark) tx.require('changes', mark);
+    else tx.require('changes', { id: 'contents' }, 0);
+    const sorted = await sortSample(tx, also);
+    if ((also.length || input.preview !== undefined) && input.preview !== sorted.preview) throw new AeonError('demo_changed');
+    for (const id of sorted.goes.worlds) removeWorld(tx, id);
+    for (const id of sorted.goes.residents) removeResident(tx, id);
+    if (!sorted.kept.some((one) => one.may_go)) tx.remove('settings', { key: 'demo' });
+    const answer = told(sorted);
+    tx.event(AEON_LOG, { kind: 'demo_cleared', actor: ADMIN, data: answer.removed });
+    return answer;
   });
 }

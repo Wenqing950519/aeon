@@ -20,7 +20,51 @@ function letRivalFirst({ store }, table, rival) {
   };
 }
 
+const READS = ['get', 'list', 'count', 'countBy', 'readAll'];
+
+// Tells the same story once for every read its command makes, with the rival finishing right after that read.
+async function inEveryGap({ store }, story) {
+  for (let gap = 1, reads = gap; reads >= gap; gap += 1) {
+    const { command, rival, check } = await story();
+    const own = Object.fromEntries(READS.map((name) => [name, store[name]]));
+    reads = 0;
+    for (const name of READS) {
+      store[name] = async (...query) => {
+        const answer = await own[name](...query);
+        reads += 1;
+        if (reads === gap) await rival();
+        return answer;
+      };
+    }
+    const answer = await command();
+    Object.assign(store, own);
+    await check(answer, `rival after read ${gap}`);
+  }
+}
+
+// A shopping world with one task in the hands of one key. `quote` sends the first step.
+async function shopping(base) {
+  const { id } = await runningWorld(base, 1, { template: 'procurement', config: { max_steps: 4 } });
+  const key = await base.key({ type: 'world', world_id: id });
+  const { body: { task } } = await base.agent(key, 'next');
+  return { id, task, quote: () => base.agent(key, 'act', { task_id: task.id, step: 1, action: { kind: 'quote', offer_id: 'cloud-a', quantity: 1 } }) };
+}
+
 const refusal = (code) => (error) => error.code === code;
+
+// Two residents who wait in a world and in the district, and the two ways in which an AI comes for one of them.
+async function twoWaiting(base) {
+  const { id, residents } = await runningWorld(base, 2, { template: 'harbor' });
+  await base.must('POST', '/api/life', { residents, enabled: true, grant: 5 });
+  const [turns, visits] = await Promise.all(['resident', 'life'].map((type) => Promise.all(residents.map((resident_id) => base.key({ type, resident_id })))));
+  return {
+    id,
+    ways: {
+      tasks: { come: (which) => base.agent(turns[which], 'next'), isIn: ({ body }) => Boolean(body.task), count: () => base.store.count('tasks', { status: 'claimed' }) },
+      lives: { come: (which) => base.agent(visits[which], 'life_next', { request_id: 'visit' }), isIn: ({ body }) => body.status === 'ok', count: () => base.store.count('lives', { lease_until: { gt: '' } }) },
+    },
+  };
+}
 
 test('a batch is all or nothing, and a missed expectation is a conflict', async (context) => {
   const { store } = openBase(context);
@@ -78,10 +122,35 @@ test('a key taken back in the middle of a request takes no task', async (context
   assert.equal(await base.store.count('tasks', { status: 'open' }), 1);
 });
 
+test('a pause that comes in between holds back what was about to begin', async (context) => {
+  const base = openBase(context);
+  const { ways } = await twoWaiting(base);
+  for (const [table, { come, count }] of Object.entries(ways)) {
+    letRivalFirst(base, table, () => base.must('POST', '/api/aeon/pause', {}));
+    const { status, body } = await come(0);
+    assert.deepEqual([status, body.error?.code, await count()], [423, 'aeon_paused', 0], `${table}: nobody works while everything stands still`);
+    await base.must('POST', '/api/aeon/resume', {});
+  }
+});
+
+test('of two who come for the last free place at the same moment one gets it', async (context) => {
+  const base = openBase(context);
+  const { id, ways } = await twoWaiting(base);
+  await base.must('POST', `/api/worlds/${id}/parallelism`, { parallelism: 1 });
+  await base.must('POST', '/api/life/parallelism', { parallelism: 1 });
+  for (const [table, { come, isIn, count }] of Object.entries(ways)) {
+    let quick;
+    letRivalFirst(base, table, async () => { quick = await come(1); });
+    const slow = await come(0);
+    assert.deepEqual([isIn(quick), isIn(slow), await count()], [true, false, 1], table);
+  }
+});
+
 test('a fourth lesson and a second copy of an alert do not slip in', async (context) => {
   const base = openBase(context);
   const { id, residents } = await runningWorld(base, 1, { template: 'freeform', config: { setting: '一間房間' } });
   const [{ key, taskId }] = await claimAll(base, residents, id);
+  await base.agent(key, 'act', { task_id: taskId, action: { kind: 'pass' } });
   const propose = (text) => base.agent(key, 'lesson', { task_id: taskId, text });
   await propose('第一條');
   await propose('第二條');
@@ -100,4 +169,34 @@ test('AEON does not resume past a critical alert that arrives meanwhile', async 
   const row = { id: 'alr_1', severity: 'critical', rule: 'cross_seat_access', summary: '測試', detail: {}, status: 'open', count: 1, created_at: '2026-12-26T08:00:00.000Z', last_at: '2026-12-26T08:00:00.000Z' };
   letRivalFirst(base, 'settings', () => base.store.commit([{ op: 'insert', table: 'alerts', row }]));
   assert.equal((await base.admin('POST', '/api/aeon/resume', {})).body.error.code, 'unacked_critical');
+});
+
+test('a step sent twice at the same moment counts once', async (context) => {
+  const base = openBase(context);
+  await inEveryGap(base, async () => {
+    const { id, task, quote } = await shopping(base);
+    const answers = [];
+    return {
+      command: quote,
+      rival: async () => { answers.push(await quote()); },
+      async check(answer, when) {
+        for (const { status, body } of [answer, ...answers]) assert.deepEqual([status, body.step, body.observation?.quote_id], [200, 1, 'q-1'], when);
+        const { state } = await base.store.get('worlds', { id });
+        const { result } = await base.store.get('tasks', { id: task.id });
+        assert.deepEqual([state.seats.s01.steps, result.steps.length, await base.store.count('events', { world_id: id, kind: 'step' })], [1, 1, 1], when);
+      },
+    };
+  });
+});
+
+test('a record exported while somebody answers still checks out', async (context) => {
+  const base = openBase(context);
+  await inEveryGap(base, async () => {
+    const { id, quote } = await shopping(base);
+    return {
+      command: () => base.must('GET', `/api/worlds/${id}/export`),
+      rival: quote,
+      check: async (record, when) => assert.equal((await base.must('POST', '/api/verify', record)).summary, '紀錄完整，沒有被改動。', when),
+    };
+  });
 });

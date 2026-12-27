@@ -9,12 +9,12 @@ const TEXT = {
   alone: (done, all) => `${done} / ${all} 位做完`,
 };
 
-function progressText(world, { done, all }) {
-  if (isEpisode(world)) return TEXT.alone(done, all);
+function progressText(world) {
+  if (isEpisode(world)) return TEXT.alone(world.progress.done, world.progress.all);
   return world.round ? TEXT.round(world.round, world.limits.max_rounds) : TEXT.noRound(world.limits.max_rounds);
 }
 
-export const worldRow = ({ world, progress }) => h('a.overview-row', { href: `#/worlds/${world.id}`, 'data-focus': world.id },
-  h('div.overview-name', null, h('span.strong.clip', null, world.name), h('span.tiny.quiet.clip', null, world.template_name)),
-  progressTrack(world, progress),
-  h('div.overview-state', null, h('span.small', null, mark(worldState(world))), h('span.tiny.quiet', null, progressText(world, progress))));
+export const worldRow = (world) => h('a.overview-row', { href: `#/worlds/${world.id}`, 'data-focus': world.id },
+  h('div.overview-name', null, h('span.strong.clip', null, world.name), h('span.tiny.quiet.clip', null, world.research && '研究副本 · ', world.template_name)),
+  progressTrack(world),
+  h('div.overview-state', null, h('span.small', null, mark(worldState(world))), h('span.tiny.quiet', null, progressText(world))));

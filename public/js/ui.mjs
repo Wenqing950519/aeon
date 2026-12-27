@@ -1,4 +1,6 @@
 // DOM building and formatting. Text always goes in as text nodes, so nothing from the API can become markup.
+import { keepPlaces } from './focus.mjs';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const LOCALE = 'zh-TW';
 
@@ -16,19 +18,36 @@ function build(node, props, children) {
   return node;
 }
 
-// Replace everything inside a node. Children may be nodes, text, numbers, nested arrays, null or false.
+// Replace everything inside a node. Children may be nodes, text, numbers, nested arrays, null or false. Whatever had
+// the focus, or an open menu, is found again afterwards.
 export function fill(node, ...children) {
+  const findAgain = keepPlaces(node);
   node.replaceChildren(...children.flat(Infinity).filter((child) => child != null && child !== false));
+  findAgain();
   return node;
 }
 
-// The same, but parts marked data-scroll and the element marked data-focus are found again afterwards.
+// The parts that can be folded, each by its title and the line it is in: 「他看得到的留言板，3 則」 is the same part when
+// there are 4. Of several with the same title, the first stays the first.
+function foldedParts(node) {
+  const parts = new Map();
+  for (const part of node.querySelectorAll('details')) {
+    const title = `${part.closest('[data-focus]')?.dataset.focus} ${part.querySelector('summary').textContent.replace(/\d+/g, '')}`;
+    let count = 1;
+    while (parts.has(`${title} ${count}`)) count += 1;
+    parts.set(`${title} ${count}`, part);
+  }
+  return parts;
+}
+
+// The same, and what somebody did with the parts stays: how far those marked data-scroll were scrolled, and which
+// details are open.
 export function refill(node, ...children) {
   const places = new Map([...node.querySelectorAll('[data-scroll]')].map((part) => [part.dataset.scroll, part.scrollTop]));
-  const active = node.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+  const folded = new Map([...foldedParts(node)].map(([name, { open }]) => [name, open]));
   fill(node, ...children);
+  for (const [name, part] of foldedParts(node)) part.open = folded.get(name) ?? part.open;
   for (const part of node.querySelectorAll('[data-scroll]')) part.scrollTop = places.get(part.dataset.scroll) ?? 0;
-  if (active) node.querySelector(`[data-focus="${CSS.escape(active)}"]`)?.focus();
 }
 
 // h('button.btn', { type: 'button', onclick: go }, '開始')

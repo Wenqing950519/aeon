@@ -4,6 +4,7 @@
 //   readGuide     () -> Markdown text of docs/guide.md
 //   readKit       (file name) -> text of a file in kit/; without it /kit/ answers 404
 //   mode          'local' (default) or 'public'
+//   limits        optional: how large a backup may be that is brought in, see core/restore.mjs
 // Local mode:
 //   isAdmin       (Request) -> boolean, decided by the deployment, which checks for loopback
 // Public mode, where the admin signs in:
@@ -15,7 +16,7 @@
 // Returns null for paths it does not own, so the caller can serve files or add other endpoints. In
 // public mode that is only GET or HEAD of "/" and of names with an extension. The caller must answer
 // 404 when there is no such file, and send files through withPublicHeaders() in respond.mjs.
-import { checkSecrets, isSignedIn, isTooNoisy, readSessions } from '../core/admin-auth.mjs';
+import { checkSecrets, isSignedIn, isTooNoisy, readSessions, wasSignedOut } from '../core/admin-auth.mjs';
 import { describeError } from '../core/agent.mjs';
 import { isWorkingKey } from '../core/keys.mjs';
 import { handleKit } from '../mcp/kit.mjs';
@@ -42,13 +43,11 @@ const TOO_NOISY = {
   fix: 'Wait a minute. Then send a valid key in the header Authorization: Bearer <key>.',
 };
 
-// Every request without a working key counts, whatever its answer was. A working key never does, so
-// strangers cannot lock out someone who shares their address.
-async function slowStrangers(options, request, response) {
-  if (await isWorkingKey(options.ctx, readToken(request))) return response;
-  if (!(await isTooNoisy(options, options.clientAddress(request)))) return response;
-  return json({ error: TOO_NOISY, next_steps: TOO_NOISY.fix }, 429, { 'retry-after': '60' });
-}
+// Every request without a working key counts, whatever its answer will be. A working key never does, so
+// strangers cannot lock out someone who shares their address. Asked before anything is done: a request
+// that is turned away must not have used up a one-time code.
+const isNoisyStranger = async (options, request) =>
+  !(await isWorkingKey(options.ctx, readToken(request))) && isTooNoisy(options, options.clientAddress(request));
 
 const LOOPBACK = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/;
 
@@ -67,18 +66,17 @@ function refusePlainHttp(request, url) {
 async function answerPublic(options, request, url) {
   if (url.host !== options.publicHost) return plain(403, 'This address is not served here.');
   if (url.protocol !== 'https:' && !LOOPBACK.test(url.host)) return refusePlainHttp(request, url);
-  const response = await route(options, request, url);
-  if (!response) return mayBeFile(request, url) ? null : plain(404, '找不到這個頁面。');
   const isForAgents = url.pathname === '/mcp' || url.pathname.startsWith('/agent/');
-  return isForAgents ? slowStrangers(options, request, response) : response;
+  if (isForAgents && await isNoisyStranger(options, request)) return json({ error: TOO_NOISY, next_steps: TOO_NOISY.fix }, 429, { 'retry-after': '60' });
+  return await route(options, request, url) ?? (mayBeFile(request, url) ? null : plain(404, '找不到這個頁面。'));
 }
 
 function createPublicHandler(options) {
   checkSecrets(options.secrets);
   if (!options.publicHost || typeof options.clientAddress !== 'function') throw new Error('Public mode needs publicHost and clientAddress.');
   const auth = { ctx: options.ctx, secrets: options.secrets };
-  const isAdmin = (request) => isSignedIn(auth, readSessions(request.headers.get('cookie'), request.url.startsWith('https:')));
-  const settled = { ...options, auth, isAdmin };
+  const sessionsOf = (request) => readSessions(request.headers.get('cookie'), request.url.startsWith('https:'));
+  const settled = { ...options, auth, isAdmin: (request) => isSignedIn(auth, sessionsOf(request)), wasSignedOut: (request) => wasSignedOut(auth, sessionsOf(request)) };
   return async function handle(request) {
     const url = new URL(request.url);
     let response;
@@ -96,5 +94,10 @@ export function createHandler(options) {
   const { mode = 'local' } = options;
   if (mode === 'public') return createPublicHandler(options);
   if (mode !== 'local') throw new Error(`Unknown mode "${mode}": use "local" or "public".`);
-  return async (request) => route({ ...options, auth: null }, request, new URL(request.url));
+  return async (request) => {
+    const url = new URL(request.url);
+    // Whoever runs this checked the Host. The request line may still name another address, whose pages would then pass for AEON's own.
+    if ((request.headers.get('host') ?? url.host) !== url.host) return plain(403, 'Local access only.');
+    return route({ ...options, auth: null }, request, url);
+  };
 }

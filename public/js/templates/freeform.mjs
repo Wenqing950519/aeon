@@ -20,7 +20,7 @@ const TEXT = {
   whispers: (name, words) => `悄悄對${name}說：「${words}」`,
   host: '主持人決定',
   onlyOne: '只有這位居民看得到',
-  sameKey: '主持人和居民用的是同一把鑰匙',
+  sameKey: '主持人和居民用的是同一條連線',
   due: (round) => `第 ${round} 回合的決定都交齊了，等主持人決定發生什麼事。`,
   held: '大家都交齊了。世界恢復進行後，主持人才能決定結果。',
   beHost: '我來當主持人',

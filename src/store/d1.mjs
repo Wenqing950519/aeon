@@ -2,22 +2,18 @@
 //
 // D1 has no interactive transactions. One batch() is one transaction: its statements run in order and
 // a failing one undoes them all. An UPDATE that matches nothing does not fail, though, so every
-// expectation becomes a statement of its own that breaks a CHECK when it does not hold. That row is
+// expectation becomes a predicate that breaks a CHECK when it does not hold. That row is
 // never kept: the statement inserts nothing when all is well and undoes the batch when it is not.
-import { ConflictError } from './schema.mjs';
-import { WRITE, countRows, decodeRow, selectRows } from './sql.mjs';
+import { compileBatch } from './d1-batch.mjs';
+import { ConflictError, DoubleError, StorageError } from './schema.mjs';
+import { countRows, countsBy, decodeRow, readCounts, selectRows } from './sql.mjs';
+import { LEFT, clearing } from './twins.mjs';
 
-const CONFLICT = /UNIQUE constraint failed|CHECK constraint failed: commit_guard/;
-
-function guard({ table, where }, expected) {
-  const { sql, params } = countRows(table, where);
-  return { sql: `INSERT INTO commit_guards (held) SELECT 0 WHERE (${sql}) <> ?`, params: [...params, expected] };
-}
-
-function compile(operation) {
-  if (operation.op === 'require') return [guard(operation, operation.count)];
-  const write = WRITE[operation.op](operation);
-  return operation.expect === undefined ? [write] : [guard(operation, operation.expect), write];
+function explained(error) {
+  if (/UNIQUE constraint failed/.test(error.message)) return new DoubleError(error.message, { cause: error });
+  if (/CHECK constraint failed: commit_guard/.test(error.message)) return new ConflictError(error.message, { cause: error });
+  // A row takes at most 2,000,000 bytes there.
+  return /SQLITE_TOOBIG|string or blob too big/.test(error.message) ? new StorageError('too_long', error) : error;
 }
 
 export function openD1Store(db) {
@@ -36,14 +32,21 @@ export function openD1Store(db) {
       const [{ n }] = await all(countRows(table, where));
       return n;
     },
+    async countBy(table, column, where, options) {
+      return readCounts(await all(countsBy(table, column, where, options)), options);
+    },
+    async readAll(queries) {
+      const answers = await db.batch(queries.map(({ table, ...options }) => prepare(selectRows(table, options))));
+      return answers.map(({ results }, index) => results.map((row) => decodeRow(queries[index].table, row)));
+    },
     async commit(operations) {
       try {
-        await db.batch(operations.flatMap(compile).map(prepare));
+        await db.batch(compileBatch(operations).map(prepare));
       } catch (error) {
-        if (CONFLICT.test(error.message)) throw new ConflictError(error.message, { cause: error });
-        throw error;
+        throw explained(error);
       }
     },
+    leftovers: async () => clearing(await all(LEFT)),
     // Nothing to let go of: the binding belongs to the platform.
     close() {},
   };

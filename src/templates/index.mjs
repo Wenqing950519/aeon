@@ -11,11 +11,13 @@
 //   step(state, seat, action, rng)     episode mode -> { state, observation, done }
 //   isState(state, seats)              true when this could be a state of a world with these seats
 //   board(state, names, decisions)     { metrics, charts, tables, feed, ... } for the dashboard;
-//                                      decisions = [{ round, action }] so far
+//                                      decisions = [{ round, seat, action }] so far
 // Optional:
 //   wake(state)                        nobody is awake -> { state, how: 'sleep' | 'idle' }
 //   text(action)                       free text used by the repetition rule
 //   tellStep(step), refusedBecause(observation)      required in episode mode, in Chinese
+//   fillIn(steps, action), stepsExample              required in episode mode, for several steps in one answer: puts in what
+//                                      the steps before it brought, and shows how such an answer is written
 //   hostView, tellHost, checkRuling, rulingExample   required when meta.hosted is true
 // Templates are pure: they never mutate their input and use only `rng` for chance.
 import { AeonError, mustFind } from '../core/errors.mjs';

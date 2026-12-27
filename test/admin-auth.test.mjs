@@ -2,17 +2,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { callerOf, changePassword, signOutEverywhere } from '../src/core/admin-auth.mjs';
-import { hashOf } from '../src/core/canonical.mjs';
 import { revokeKey } from '../src/core/keys.mjs';
 import { ADMIN_ROUTES, OPEN_ROUTES } from '../src/http/admin.mjs';
 import { createHandler } from '../src/http/handler.mjs';
-import { openBase } from './helpers.mjs';
+import { openBase, reprint } from './helpers.mjs';
 import { HOST, PASSWORD, PUBLIC_ORIGIN, SECRETS, openPublicBase, publicOptions } from './public-helpers.mjs';
 
 const NEXT_PASSWORD = 'another long password';
 const outcome = ({ status, body }) => [status, body?.error?.code ?? 'ok'];
 const logOf = async (base) => (await base.store.list('events', { where: { world_id: '_aeon' } })).filter(({ kind }) => kind.startsWith('admin_')).map(({ kind, data }) => [kind, data]);
 const isIn = async (base, cookie = base.browser.cookie) => (await base.admin('GET', '/api/admin/session', undefined, { cookie })).body.signed_in;
+const refusalOf = async (base, cookie) => (await base.admin('GET', '/api/overview', undefined, { cookie })).body.error?.code;
 
 async function openSetUp(context, overrides) {
   const base = openPublicBase(context, overrides);
@@ -86,6 +86,8 @@ test('signing in, expiry, and signing out everywhere', async (context) => {
   assert.deepEqual([out.status, out.body.signed_in], [200, false]);
   assert.match(out.headers.get('set-cookie'), /^__Host-aeon_admin=; .*Max-Age=0; Secure$/);
   assert.deepEqual([await isIn(base, laptop), await isIn(base, phone)], [false, false]);
+  // A page keeps half written work when its time ran out. It keeps nothing when somebody signed out on purpose.
+  assert.deepEqual([await refusalOf(base, laptop), await refusalOf(base, phone), await refusalOf(base, first)], ['signed_out', 'signed_out', 'sign_in_needed']);
 });
 
 test('a cookie that was changed or signed with another key is worth nothing', async (context) => {
@@ -94,11 +96,14 @@ test('a cookie that was changed or signed with another key is worth nothing', as
   const [expires, generation, signed] = value.split('.');
   const flipped = signed.replace(/.$/, (last) => (last === '0' ? '1' : '0'));
   const forged = [`${Number(expires) + 1}.${generation}.${signed}`, `${expires}.${Number(generation) + 1}.${signed}`, `${expires}.${generation}.${flipped}`, `${value}.x`, `${expires}.${generation}`, `${expires}.${generation}.`, '..', ''];
-  for (const wrong of forged) assert.equal(await isIn(base, `${name}=${wrong}`), false, wrong);
+  for (const wrong of forged) assert.deepEqual([await isIn(base, `${name}=${wrong}`), await refusalOf(base, `${name}=${wrong}`)], [false, 'sign_in_needed'], wrong);
   assert.equal(await isIn(base, `other=1; ${name}=${value}`), true);
   assert.equal(await isIn(base, `not_${name}=${value}`), false);
   // A stray cookie is passed over, and the name another site could plant does not count on https.
   assert.equal(await isIn(base, `${name}=junk; aeon_admin=junk; ${name}=${value}`), true);
+  // Looking at one takes work, so of the thousand a stranger may send only the first few are looked at.
+  const many = `${name}=junk; `.repeat(1000);
+  assert.equal(await isIn(base, `${many}${name}=${value}`), false);
   assert.equal(await isIn(base, `aeon_admin=${value}`), false);
   const rekeyed = createHandler({ ...publicOptions(base.ctx), secrets: { ...SECRETS, sessionKey: 'k'.repeat(40) } });
   assert.equal((await rekeyed(new Request(`${PUBLIC_ORIGIN}/api/overview`, { headers: { cookie: base.browser.cookie } }))).status, 401);
@@ -111,7 +116,7 @@ test('changing the password signs out every other browser', async (context) => {
   assert.deepEqual(outcome(await change({ current: 'not the password', next: NEXT_PASSWORD })), [403, 'wrong_password']);
   assert.deepEqual(outcome(await change({ current: PASSWORD, next: 'short' })), [422, 'password_length']);
   assert.deepEqual(outcome(await change({ current: PASSWORD, next: NEXT_PASSWORD })), [200, 'ok']);
-  assert.deepEqual([await isIn(base), await isIn(base, old)], [true, false]);
+  assert.deepEqual([await isIn(base), await isIn(base, old), await refusalOf(base, old)], [true, false, 'signed_out']);
   assert.deepEqual(outcome(await base.signIn()), [403, 'wrong_password']);
   assert.deepEqual(outcome(await base.signIn(NEXT_PASSWORD)), [200, 'ok']);
 });
@@ -247,7 +252,7 @@ test('requests without a valid key are slowed per caller, and valid keys are not
 test('every request without a working key counts, whatever its answer', async (context) => {
   const calls = [
     ['POST', '/agent/v1/next', '{oops', 400], ['POST', '/mcp', '{oops', 400], ['POST', '/agent/v1/nothing', '{}', 404],
-    ['GET', '/agent/v1/next', undefined, 405], ['GET', '/agent/v1/guide', undefined, 200], ['POST', '/agent/v1/next', ' '.repeat(300_000), 413],
+    ['GET', '/agent/v1/next', undefined, 405], ['GET', '/agent/v1/guide', undefined, 200], ['POST', '/agent/v1/next', ' '.repeat(1_100_000), 413],
   ];
   for (const [method, path, body, expected] of calls) {
     const base = openPublicBase(context);
@@ -257,6 +262,17 @@ test('every request without a working key counts, whatever its answer', async (c
     assert.equal(await call('Basic x'), 429, path);
     assert.equal(await call(`Bearer ${await base.localKey()}`), expected, path);
   }
+});
+
+test('a request that is turned away has not happened: a one-time code is still good a minute later', async (context) => {
+  const base = await openSetUp(context);
+  const { body: { code } } = await base.admin('POST', '/api/keys', { label: '家裡的 AI', scope: { type: 'all' } });
+  const connect = () => base.send('POST', '/agent/v1/connect', { body: { code } });
+  for (let count = 0; count < 30; count += 1) await base.send('POST', '/agent/v1/next', { body: {} });
+  assert.equal((await connect()).status, 429);
+  base.clock.minutes(1);
+  const { status, body } = await connect();
+  assert.deepEqual([status, body.label], [200, '家裡的 AI']);
 });
 
 test('a key that was taken back counts as no key', async (context) => {
@@ -369,7 +385,7 @@ test('a backup neither carries the password out nor replaces it', async (context
 
   // A crafted backup that brings its own password changes nothing either.
   const tables = { ...backup.tables, settings: [await base.store.get('settings', { key: 'admin_account' })] };
-  const crafted = { ...backup, tables, fingerprint: await hashOf(tables) };
+  const crafted = await reprint({ ...backup, tables });
   assert.deepEqual(outcome(await other.admin('POST', '/api/aeon/import', { backup: crafted, replace: true })), [200, 'ok']);
   assert.deepEqual(outcome(await other.signIn()), [403, 'wrong_password']);
   assert.deepEqual(outcome(await other.admin('POST', '/api/aeon/import', { backup: { ...crafted, fingerprint: 'x' }, replace: true })), [422, 'invalid_backup']);
@@ -378,29 +394,27 @@ test('a backup neither carries the password out nor replaces it', async (context
 test('a sign-out or a password change during an import is not undone', async (context) => {
   const base = await openSetUp(context);
   const { body: backup } = await base.admin('GET', '/api/aeon/export');
-  // Lets the rival finish right after the import has read the rows it keeps.
+  // Lets the rival finish at the last moment before everything changes places.
   const interrupt = (rival) => {
-    const { list } = base.store;
-    let isWaiting = true;
-    base.store.list = async (table, options) => {
-      const rows = await list(table, options);
-      if (isWaiting && table === 'settings') {
-        isWaiting = false;
+    const { commit } = base.store;
+    base.store.commit = async (operations) => {
+      if (operations.some(({ op }) => op === 'exchange')) {
+        base.store.commit = commit;
         await rival();
       }
-      return rows;
+      return commit(operations);
     };
   };
   const importNow = () => base.admin('POST', '/api/aeon/import', { backup, replace: true });
   const { cookie } = base.browser;
   const auth = { ctx: base.ctx, secrets: SECRETS };
   interrupt(() => signOutEverywhere(auth, '203.0.113.7'));
-  assert.deepEqual(outcome(await importNow()), [200, 'ok']);
+  assert.deepEqual(outcome(await importNow()), [409, 'data_moved_on']);
   assert.equal(await isIn(base, cookie), false);
 
   await base.signIn();
   interrupt(() => changePassword(auth, { current: PASSWORD, next: NEXT_PASSWORD }, '203.0.113.7'));
-  assert.deepEqual(outcome(await importNow()), [200, 'ok']);
+  assert.deepEqual(outcome(await importNow()), [409, 'data_moved_on']);
   assert.deepEqual(outcome(await base.signIn()), [403, 'wrong_password']);
   assert.deepEqual(outcome(await base.signIn(NEXT_PASSWORD)), [200, 'ok']);
 });
@@ -410,6 +424,6 @@ test('on the admin\'s own computer nobody signs in', async (context) => {
   assert.deepEqual(await base.must('GET', '/api/admin/session'), { mode: 'local', setup_needed: false, signed_in: true });
   for (const name of ['setup', 'login', 'logout', 'password']) assert.equal((await base.admin('POST', `/api/admin/${name}`, {})).body.error.code, 'unknown_route');
   const response = await base.handle(new Request('http://127.0.0.1:8800/api/overview'));
-  assert.deepEqual([...response.headers.keys()], ['cache-control', 'content-type']);
+  assert.deepEqual([...response.headers.keys()], ['cache-control', 'content-type', 'etag']);
   assert.equal(await base.handle(new Request('http://127.0.0.1:8800/.well-known/oauth-protected-resource')), null);
 });

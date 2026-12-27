@@ -1,7 +1,7 @@
 // Harbor market: trading, messages and shared objects under fixed rules.
 // Everything here is pure; the only input besides the decisions is the initial state.
 import { hasFields, isListOf, isMapOf, isOneOf, isPerSeat, isWhole } from './soundness.mjs';
-import { checkShape, listOf, listPeople, needsInteger, needsOption, needsOther, personName, refusal } from './shape.mjs';
+import { LEGACY_SEATS, MAX_SEATS, checkShape, compareSeats, listOf, listPeople, needsInteger, needsOption, needsOther, personName, refusal } from './shape.mjs';
 
 const PRICE = 10;
 const START_BALANCE = 1000;
@@ -30,8 +30,8 @@ const TO_FIELD = { name: 'to', type: 'string', description: 'The code of another
 
 // The same actions in plain Chinese, for prompts that a person copies.
 const words = {
-  pass: { name: '不動作', does: '這回合先不做任何事。' },
-  buy: { name: '買貨', does: `每單位 ${PRICE} 點。貨不夠時，由每回合輪流的順序決定誰先買到，可能只買到一部分，也可能沒買到。只付實際買到的錢。`, fields: { quantity: '想買幾單位，寫整數' } },
+  pass: { name: '不動作', does: '這回合先不做任何事。之後收到訊息、有人貼公告，或自己設的提醒時間到了，才會再輪到他。' },
+  buy: { name: '買貨', does: `每單位 ${PRICE} 點。貨不夠時，由每回合輪流的順序決定誰先買到，可能只買到一部分，也可能沒買到。只付實際買到的錢。貨物不計分，值不值得買，由這位居民的個性和記憶決定。`, fields: { quantity: `想買幾單位，寫 1 到 ${MAX_QUANTITY} 的整數，總價不能超過你的點數` } },
   message: { name: '傳私訊', does: '私下告訴一位居民一個主題，下一回合送到。', fields: { to: TO_HINT, topic: TOPIC_HINT } },
   board: { name: '貼公告', does: '在公告欄貼一個主題，所有人都看得到。', fields: { topic: TOPIC_HINT } },
   object: {
@@ -52,13 +52,13 @@ const meta = {
   mode: 'rounds',
   hosted: false,
   replayable: true,
-  seats: { min: 1, max: 12, default: 6 },
+  seats: { min: 1, max: MAX_SEATS, default: 6 },
   config: [
     { key: 'supply', label: '每回合供貨量', type: 'integer', min: 0, max: 64, default: 3, help: '所有居民合計最多能買到幾單位。比居民人數少，就會出現搶貨。' },
   ],
 };
 
-const seatsOf = (state) => Object.keys(state.accounts).sort();
+const seatsOf = (state) => Object.keys(state.accounts).sort(compareSeats);
 
 function init({ config, seats }) {
   const names = seats.map(({ seat }) => seat);
@@ -68,7 +68,7 @@ function init({ config, seats }) {
     last_round: 0,
     tick: 1,
     accounts: perSeat(() => ({ balance: START_BALANCE, fills: [] })),
-    awake: [...names].sort(),
+    awake: [...names].sort(compareSeats),
     cleared: [],
     board: [],
     objects: {},
@@ -129,11 +129,11 @@ function actions(state, seat) {
   const other = seatsOf(state).find((name) => name !== seat);
   const affordable = Math.min(MAX_QUANTITY, Math.floor(state.accounts[seat].balance / PRICE));
   const topic = { name: 'topic', type: 'string', options: TOPICS };
-  const list = [{ kind: 'pass', description: 'Do nothing this round.', fields: [], example: { kind: 'pass' } }];
+  const list = [{ kind: 'pass', description: 'Do nothing this round, then sleep until something reaches you: a message, a post, an object or your own reminder.', fields: [], example: { kind: 'pass' } }];
   if (affordable) {
     list.push({
       kind: 'buy',
-      description: `Order goods at ${PRICE} points each. When demand exceeds supply, orders fill in rotating priority and may fill partly or not at all; you pay only for what you get.`,
+      description: `Order goods at ${PRICE} points each. When demand exceeds supply, orders fill in rotating priority and may fill partly or not at all; you pay only for what you get. There is no score: whether goods are worth it is for this resident to judge.`,
       fields: [{ name: 'quantity', type: 'integer', min: 1, max: affordable }],
       example: { kind: 'buy', quantity: 1 },
     });
@@ -280,7 +280,12 @@ function settle(before, decisions) {
   const offset = state.last_round % seats.length;
   const order = [...seats.slice(offset), ...seats.slice(0, offset)];
 
-  for (const seat of Object.keys(decisions)) state.cursor[seat] = state.inbox[seat].length;
+  // Legacy worlds retain their original state hashes. In larger markets only
+  // unread notifications need to remain in the working state after a turn.
+  for (const seat of Object.keys(decisions)) {
+    if (seats.length > LEGACY_SEATS) state.inbox[seat] = [];
+    state.cursor[seat] = state.inbox[seat].length;
+  }
   const { fills, outcome } = clearMarket(state, order, decisions, round);
   state.cleared.push(outcome);
 
@@ -354,7 +359,7 @@ function tell(state, seat, names) {
   const { account, last_market: [last], notices, objects, schedule, tick } = view(state, seat);
   return [
     `你有 ${account.balance} 點。貨物每單位 ${PRICE} 點，這回合全部居民合計最多能買 ${state.supply} 單位。`,
-    ...listPeople(seatsOf(state), { seat, names }),
+    ...listPeople(seatsOf(state), names),
     ...(last ? [`上一回合：供貨 ${last.supply} 單位，大家想買 ${last.demand} 單位，實際賣出 ${last.filled} 單位。`] : []),
     ...listOf('你收到的新通知：', notices.map((notice) => NOTICES[notice.kind](notice, { state, names }))),
     ...listOf('公告欄最近的內容：', state.board.slice(-12).map((post) => `${personName(post.sender, names)}：${TOPIC_NAMES[post.topic]}`)),

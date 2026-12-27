@@ -4,10 +4,19 @@ import { isInteger, isObject } from '../core/input.mjs';
 
 export const refusal = (en, fix, zh) => ({ en, fix, zh });
 
+// Worlds created before the capacity increase keep their exact state for replay.
+export const LEGACY_SEATS = 12;
+export const MAX_SEATS = 144;
+export const compareSeats = (left, right) => Number(left.slice(1)) - Number(right.slice(1));
+
 export const seatName = (index) => `s${String(index + 1).padStart(2, '0')}`;
 
 // For files a person brings along. A name such as "__proto__" must never become the key of an object.
-export const isSeatName = (value) => typeof value === 'string' && /^s\d\d$/.test(value);
+export const isSeatName = (value) => {
+  if (typeof value !== 'string' || !/^s\d{2,3}$/.test(value)) return false;
+  const n = Number(value.slice(1));
+  return n >= 1 && n <= MAX_SEATS && value === seatName(n - 1);
+};
 
 export const isShortText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 
@@ -42,6 +51,10 @@ export function needsOther(action, seat, seats) {
   return refusal('Invalid recipient.', `"to" must be the code of another resident: ${others.join(', ')}.`, `${fieldName('to')}：要填另一位居民的代號：${others.map((name) => `\`${name}\``).join('、')}。`);
 }
 
+// Names the sender made up. A refusal stays in the activity log and in front of the admin, in AEON's own words. So it
+// repeats only the first few, and only what looks like a name.
+export const madeUp = (names) => names.slice(0, 5).map((name) => (/^[\p{L}\p{N}_-]{1,20}$/u.test(name) ? name : '…'));
+
 // The action must be an object with a known kind and exactly the listed fields.
 // `shapes` maps kind -> { required: [...], optional: [...] }; `words` maps kind -> { name }.
 export function checkShape(action, shapes, words) {
@@ -53,7 +66,7 @@ export function checkShape(action, shapes, words) {
   const { name } = words[action.kind];
   const missing = required.filter((field) => !Object.hasOwn(action, field));
   if (missing.length) return refusal(`Action "${action.kind}" is missing: ${missing.join(', ')}.`, `Add ${missing.join(', ')}.`, `「${name}」還少寫了：${listFields(missing)}。`);
-  const extra = Object.keys(action).filter((field) => field !== 'kind' && !required.includes(field) && !optional.includes(field));
+  const extra = madeUp(Object.keys(action).filter((field) => field !== 'kind' && !required.includes(field) && !optional.includes(field)));
   if (extra.length) return refusal(`Action "${action.kind}" does not take: ${extra.join(', ')}.`, 'Remove the extra fields.', `「${name}」不需要：${listFields(extra)}。請拿掉再交一次。`);
   return null;
 }
@@ -61,8 +74,11 @@ export function checkShape(action, shapes, words) {
 // How a person reads a resident's code: 小滿（`s02`）
 export const personName = (seat, names) => (names[seat] ? `${names[seat]}（\`${seat}\`）` : `\`${seat}\``);
 
-// A titled list, or nothing when it would be empty.
-export const listOf = (title, lines) => (lines.length ? [`${title}\n${lines.map((line) => `- ${line}`).join('\n')}`] : []);
+// What somebody in the world wrote may run over several lines. All but the first get a mark, so that none of them passes
+// for a heading or an entry of the text around it.
+export const quoted = (text) => text.replace(/\r\n?|\n/g, '\n  > ');
 
-export const listPeople = (seats, { seat: self, names }) =>
-  listOf('這裡的居民：', seats.map((seat) => `${personName(seat, names)}${seat === self ? '，就是你' : ''}`));
+// A titled list, or nothing when it would be empty.
+export const listOf = (title, lines) => (lines.length ? [`${title}\n${lines.map((line) => `- ${quoted(line)}`).join('\n')}`] : []);
+
+export const listPeople = (seats, names) => listOf('這裡的居民：', seats.map((seat) => personName(seat, names)));

@@ -3,16 +3,16 @@
 import { api } from './api.mjs';
 import { officialLogo } from './brand.mjs';
 import { button } from './components.mjs';
-import { passwordField, readForm, textField } from './forms.mjs';
+import { passwordField, sendWith, textField } from './forms.mjs';
 import { accountField, newPasswordFields, readNewPassword } from './session.mjs';
-import { fill, h } from './ui.mjs';
+import { h } from './ui.mjs';
 
 const TEXT = {
   setup: {
     title: '第一次設定', intro: '設定一個密碼，之後用它登入。', action: '設定密碼並登入',
-    code: '設定碼', codeHelp: '在你部署時電腦上產生的檔案裡。只能用一次。',
+    code: '設定碼', codeHelp: '向架設這個紀元的人要，只能用一次。如果架設的人就是你，它在紀元資料夾裡的 .local/deploy/setup-code.txt。',
   },
-  login: { title: '登入', password: '密碼', action: '登入' },
+  login: { title: '登入', password: '密碼', action: '登入', back: '要重新登入才能繼續。登入後會回到剛才的畫面，寫到一半的內容還在。' },
 };
 
 // The setup was finished, or taken back, somewhere else: the other screen is the right one now.
@@ -29,30 +29,24 @@ const SCREENS = {
   },
 };
 
-// onDone runs once the server has let the admin in. Returns { node, title, focus }.
-export function signInScreen({ setup_needed: isFirst }, onDone) {
+// onDone runs once the server has let the admin in. isBack: the page behind it is waiting. Returns { node, title, focus }.
+export function signInScreen({ setup_needed: isFirst }, onDone, { isBack = false } = {}) {
   const kind = isFirst ? 'setup' : 'login';
-  const { title, intro, action } = TEXT[kind];
+  const { title, intro = isBack && TEXT.login.back, action } = TEXT[kind];
   const { fields, send } = SCREENS[kind];
   const problem = h('p.field-error', { role: 'alert' });
   const go = button(action, { variant: 'primary', type: 'submit' });
   const form = h('form.form', { method: 'post' }, accountField(), fields(), problem, go);
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    go.disabled = true;
-    fill(problem);
-    try {
-      await send(readForm(form));
+  sendWith(form, {
+    problem, button: go,
+    work: async (values) => {
+      await send(values);
       onDone();
-    } catch (error) {
-      if (OTHER_SCREEN.includes(error.code)) {
-        location.reload();
-        return;
-      }
-      fill(problem, error.message);
-      go.disabled = false;
-      if (kind === 'login') form.elements.password.select();
-    }
+    },
+    onProblem({ code }) {
+      if (OTHER_SCREEN.includes(code)) location.reload();
+      else if (kind === 'login') form.elements.password.select();
+    },
   });
   const node = h('main.sign-in', null, h('div.sign-in-box', null,
     h('div.sign-in-logo', null, officialLogo()),

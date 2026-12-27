@@ -1,7 +1,11 @@
 // Shared fixtures: an in-memory AEON with a fixed clock and repeatable random IDs.
 import assert from 'node:assert/strict';
 import { createAeon } from '../src/core/aeon.mjs';
+import { fingerprintOf } from '../src/core/backup.mjs';
+import { hashOf } from '../src/core/canonical.mjs';
+import { readGiven } from '../src/core/pieces.mjs';
 import { createResident } from '../src/core/residents.mjs';
+import { ONLINE } from '../src/core/restore.mjs';
 import { createWorld, startWorld } from '../src/core/worlds.mjs';
 import { createHandler } from '../src/http/handler.mjs';
 import { openStore } from './engine.mjs';
@@ -17,9 +21,8 @@ function repeatableRandom() {
   });
 }
 
-export function openBase(context) {
+export function openBase(context, store = openStore()) {
   const clock = { now: START, minutes(count) { this.now += count * 60_000; } };
-  const store = openStore();
   const ctx = createAeon({ store, now: () => clock.now, random: repeatableRandom() });
   const handle = createHandler({ ctx, isAdmin: () => true, readGlossary: async () => '# 名詞表', readGuide: async () => '# 使用說明' });
   context?.after(() => store.close());
@@ -46,6 +49,40 @@ export function openBase(context) {
     },
   };
 }
+
+// What the dashboard uses to talk to AEON, see public/js/api.mjs, without a browser. limits: how large a backup may be here,
+// see src/core/restore.mjs. The same database with a new one of these is an AEON that was started again.
+export function clientOf({ store, clock }, limits = {}) {
+  const handle = createHandler({ ctx: createAeon({ store, now: () => clock.now }), isAdmin: () => true, limits: { ...ONLINE, ...limits } });
+  return {
+    async post(path, body) {
+      const isFile = body instanceof Blob;
+      const response = await handle(new Request(`${ORIGIN}/api${path}`, {
+        method: 'POST', headers: { origin: ORIGIN, 'x-aeon': '1' }, body: isFile ? await body.arrayBuffer() : JSON.stringify(body ?? {}),
+      }));
+      const answer = await response.json();
+      if (response.ok) return answer;
+      throw Object.assign(new Error(answer.error.message), { code: answer.error.code, status: response.status });
+    },
+  };
+}
+
+// The file a person gets.
+export const exportFile = async (base) => (await base.handle(new Request(`${ORIGIN}/api/aeon/export`))).blob();
+
+// The same backup the way AEON wrote it before a part that many answers share was stored once.
+export async function asBeforePieces(base, { tables: { pieces: _, ...tables }, ...backup }) {
+  const tasks = [];
+  for (const task of tables.tasks) {
+    const { given, ...result } = task.result ?? {};
+    tasks.push(given ? { ...task, result: { ...result, packet: await readGiven(base.store, task) } } : task);
+  }
+  const older = { ...tables, tasks };
+  return { ...backup, format: 'aeon-backup-3', tables: older, fingerprint: await hashOf(older) };
+}
+
+// For a backup that was changed on purpose: the fingerprint that goes with what it holds now.
+export const reprint = async (backup) => Object.assign(backup, { fingerprint: await fingerprintOf(backup) });
 
 export async function addResidents(ctx, count, extra = {}) {
   const ids = [];

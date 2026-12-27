@@ -1,6 +1,7 @@
 /* List */
 .worlds .nowrap { white-space: nowrap; }
 .worlds { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--s5); height: 100%; }
+.worlds .panel-head { flex-wrap: wrap; }
 .worlds-table { display: grid; height: 100%; min-height: 0; }
 .worlds .table .track { width: clamp(150px, 17vw, 340px); }
 .worlds .table td:nth-child(2) { width: 28%; }
@@ -9,28 +10,46 @@
 
 /* Form */
 .option { display: grid; gap: 2px; flex: 1; }
+.option-example { color: var(--ink-3); }
 .form-part { display: grid; gap: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
 details.form-part { gap: 0; }
 details.form-part > * + * { margin-top: var(--s4); }
 .form-part summary { font-size: var(--text-s); font-weight: 600; cursor: pointer; }
 .pick-people { display: grid; gap: var(--s2); }
-.pick-people .pick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pick-people .pick { grid-template-columns: repeat(3, minmax(0, 1fr)); max-height: 244px; overflow: auto; scrollbar-width: thin; padding: 2px; }
+.study-label { background: color-mix(in srgb, var(--task) 9%, var(--surface)); padding: var(--s2) var(--s3); border-radius: var(--radius-s); flex-wrap: wrap; font-size: var(--text-s); }
+.study-samples { overflow-wrap: anywhere; }
+.study-samples .input { max-width: 100%; width: 100%; }
+.study-samples .field { min-width: 0; }
+.world-capacity, .world-capacity .row { flex-wrap: wrap; font-size: var(--text-s); gap: var(--s3); }
+.world-capacity { border-top: 1px solid var(--line); padding-top: var(--s2); }
+.world-roster-heading { flex-wrap: wrap; }
+.world-roster-heading .row { gap: var(--s2); }
+.world-roles { max-height: 35vh; overflow: auto; }
+.world-roles > .field { padding-top: var(--s3); }
+@media (max-width: 620px) {
+  .pick-people .pick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* Detail */
 .page-head .world-state { flex: none; gap: var(--s3); }
 .world { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 364px; gap: var(--s4) var(--s6); height: 100%; }
 .world-top { display: grid; gap: var(--s3); grid-column: 1 / -1; }
 .world-board { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.world-board .board-summary { max-height: 6em; overflow: auto; flex: none; scrollbar-width: thin; }
+.world-board .board-summary span { overflow-wrap: anywhere; }
+.world-board .board-summary summary { cursor: pointer; }
 .world-side { display: grid; grid-template-rows: fit-content(52%) minmax(0, 1fr); gap: var(--s4); min-height: 0; }
 .world .btn small { font-weight: 400; }
 
 .round-strip { display: grid; grid-template-columns: max-content minmax(0, 1fr) 340px; align-items: end; gap: var(--s6); }
 .round-strip > div { display: grid; gap: 2px; }
-.round-strip > .track { display: flex; gap: 3px; }
+.round-strip > .round-figure { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s3); }
 .round-now { font-size: var(--text-xl); line-height: 1.3; }
 .round-now small { margin-left: 6px; font-size: var(--text-s); color: var(--ink-3); }
 
-.world-side .rows .seat { display: grid; grid-template-columns: 24px 72px 100px minmax(0, 1fr); align-items: center; gap: var(--s2); flex: 1; min-width: 0; }
+.world-side .rows .seat { display: grid; grid-template-columns: 24px minmax(0, 1.4fr) max-content minmax(0, 1fr); align-items: center; gap: var(--s2); flex: 1; min-width: 0; }
+.world-side .seat > .clip small { display: block; overflow: hidden; text-overflow: ellipsis; }
 .world-side .rows-tight > li { padding-inline: 0; }
 .origin { text-align: right; flex: 1; }
 
@@ -43,7 +62,6 @@ details.form-part > * + * { margin-top: var(--s4); }
 .log-line.is-admin { border-left-color: var(--ink); background: var(--hover); }
 .log-side { display: flex; gap: var(--s2); flex: none; max-width: 45%; line-height: 20px; font-size: var(--text-xs); color: var(--ink-3); }
 .is-admin .log-side span { color: var(--ink); font-weight: 600; }
-.stack-tight { display: grid; }
 
 .plain-board { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--s4); height: 100%; min-height: 260px; }
 .plain-board .tab-panel { flex: 1; }
@@ -57,4 +75,6 @@ details.form-part > * + * { margin-top: var(--s4); }
 @media (max-width: 960px) {
   .world, .world-side, .worlds { display: grid; grid-template: none; height: auto; }
   .round-strip { grid-template-columns: minmax(0, 1fr); }
+  .world-side .panel-body:has(.rows > li:nth-child(12)) { max-height: 48vh; overflow: auto; }
+  .world-board:has(.board-main .table tr:nth-child(12)) .table-wrap { max-height: 48vh; }
 }

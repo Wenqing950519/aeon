@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "edition": 1,
+  "demo": true,
+  "kind": "procurement",
+  "events": [
+    "start",
+    "catalog",
+    "quote",
+    "quote",
+    "commit",
+    "orders",
+    "finish",
+    "done"
+  ]
+}

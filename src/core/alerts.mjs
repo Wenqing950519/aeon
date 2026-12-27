@@ -1,11 +1,17 @@
 // Alerts: raising them, the automatic pauses they cause, and the admin's acknowledgement.
-import { mustFind } from './errors.mjs';
-import { readText } from './input.mjs';
+import { AeonError, mustFind } from './errors.mjs';
+import { releaseLife } from './identity.mjs';
+import { onlyFields, readList, readText } from './input.mjs';
+import { rowsById } from './lookup.mjs';
 import { newId } from './random.mjs';
 import { RULES } from './rules.mjs';
 import { ADMIN, SYSTEM, readAeonState, readOptions, readRuleSwitches, saveSetting } from './settings.mjs';
 import { AEON_LOG, isoTime, transact } from './tx.mjs';
 
+// What a pause says when the administrator gave no reason.
+export const NO_REASON = '管理員暫停';
+
+const MOST_AT_ONCE = 200;
 const RULE_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
 
 // Claims go back to the queue, so nobody loses a lease to a pause.
@@ -15,15 +21,16 @@ function releaseClaims(tx, where) {
 
 export function pauseWorldNow(tx, world, actor, reason) {
   world.status = 'paused';
-  world.pause_reason = reason;
+  world.pause_reason = reason || NO_REASON;
   tx.saveWorld(world);
   releaseClaims(tx, { world_id: world.id });
-  tx.event(world.id, { round: world.round, kind: 'world_paused', actor, data: { reason } });
+  tx.event(world.id, { round: world.round, kind: 'world_paused', actor, data: { reason: world.pause_reason, ...(!reason && { default_reason: true }) } });
 }
 
 export async function pauseAeonNow(tx, actor, reason) {
   await saveSetting(tx, 'aeon', { paused: true, reason, at: tx.at, by: actor.kind });
   releaseClaims(tx, {});
+  releaseLife(tx, {});
   tx.event(AEON_LOG, { kind: 'aeon_paused', actor, data: { reason } });
 }
 
@@ -53,35 +60,35 @@ export async function raiseAlert(tx, { rule, severity, world_id = null, task_id 
   return id;
 }
 
-// Whom an alert is about: the resident a key stands for when it reached too far, otherwise the
-// resident whose task it was.
-async function withResidents(store, alerts) {
-  const column = async (table, ids, name) => {
-    const wanted = [...new Set(ids.filter(Boolean))];
-    const rows = wanted.length ? await store.list(table, { where: { id: { in: wanted } }, columns: ['id', name] }) : [];
-    return new Map(rows.map((row) => [row.id, row[name]]));
-  };
-  const ofTask = await column('tasks', alerts.map((alert) => alert.task_id), 'resident_id');
-  const ofKey = await column('keys', alerts.map((alert) => alert.key_id), 'resident_id');
-  const about = ({ rule, task_id: task, key_id: key }) => (rule === 'cross_seat_access' ? ofKey.get(key) : ofTask.get(task) ?? ofKey.get(key)) ?? null;
-  const names = await column('residents', alerts.map(about), 'name');
-  return alerts.map((alert) => ({ ...alert, resident_id: about(alert), resident_name: names.get(about(alert)) ?? null }));
+// Resolves to how many of them were still waiting. The note goes with each one.
+function closeAlerts(tx, alerts, note) {
+  const waiting = alerts.filter(({ status }) => status === 'open');
+  for (const { id, world_id: world, rule, severity, summary } of waiting) {
+    tx.update('alerts', { id, status: 'open' }, { status: 'acked', ack_note: note, acked_at: tx.at });
+    tx.event(world ?? AEON_LOG, { kind: 'alert_acked', actor: ADMIN, data: { alert_id: id, rule, severity, summary, note } });
+  }
+  return waiting.length;
 }
 
-export async function listAlerts(ctx, status) {
-  return { alerts: await withResidents(ctx.store, await ctx.store.list('alerts', { where: status ? { status } : {}, order: '-rowid', limit: 500 })) };
-}
+const readNote = (input) => readText(input, 'note', { max: 500, fallback: '' });
 
 export async function acknowledgeAlert(ctx, id, input) {
-  const note = readText(input, 'note', { max: 500, fallback: '' });
-  await transact(ctx, async (tx) => {
-    const alert = mustFind(await tx.store.get('alerts', { id }), 'alert');
-    if (alert.status === 'acked') return;
-    tx.update('alerts', { id, status: 'open' }, { status: 'acked', ack_note: note, acked_at: tx.at });
-    tx.event(alert.world_id ?? AEON_LOG, { kind: 'alert_acked', actor: ADMIN, data: { alert_id: id, rule: alert.rule, severity: alert.severity, summary: alert.summary, note } });
+  const note = readNote(input);
+  await transact(ctx, async (tx) => closeAlerts(tx, [mustFind(await tx.store.get('alerts', { id }), 'alert')], note));
+  return { alert_id: id };
+}
+
+// Many at once, for the ones that stop nothing. A critical one needs a look of its own.
+export function acknowledgeAlerts(ctx, input) {
+  onlyFields(input, ['ids', 'note']);
+  const note = readNote(input);
+  const ids = [...new Set(readList(input, 'ids', { min: 1, max: MOST_AT_ONCE }))];
+  return transact(ctx, async (tx) => {
+    const alerts = await rowsById(tx.store, 'alerts', ids);
+    const chosen = ids.map((id) => mustFind(alerts.get(id), 'alert'));
+    if (chosen.some(({ status, severity }) => status === 'open' && severity === 'critical')) throw new AeonError('critical_alone');
+    return { handled: closeAlerts(tx, chosen, note) };
   });
-  const [alert] = await withResidents(ctx.store, [await ctx.store.get('alerts', { id })]);
-  return { alert };
 }
 
 export const OPEN_CRITICAL = { status: 'open', severity: 'critical' };

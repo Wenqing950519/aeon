@@ -4,10 +4,11 @@ import { numberField, openForm, pickField, selectField, switchField, textField }
 import { ICON_NAMES, icon } from '../icons.mjs';
 import { confirmAction, openDrawer, toast } from '../overlay.mjs';
 import { h, timeAgo } from '../ui.mjs';
-import { ROUND_STATUS, SEVERITY, TASK_STATUS, WORLD_STATUS } from '../words.mjs';
+import { CONNECTION_STATE, ROUND_STATUS, SEVERITY, TASK_STATUS, WORLD_STATUS } from '../words.mjs';
 import { kitCharts, kitFigures } from './kit-charts.mjs';
+import { whoComes } from './who-comes.mjs';
 
-const PEOPLE = ['林潮', '米洛', '阿岑', '蘇晴', '老周', '小滿', '高遠', '白露'].map((name, index) => ({ name, color: RESIDENT_COLORS[index].value, decisions: [6, 5, 3, 0, 8, 4, 2, null][index] }));
+const PEOPLE = ['林潮', '米洛', '阿岑', '蘇晴', '老周', '小滿', '高遠', '白露'].map((name, index) => ({ id: name, name, color: RESIDENT_COLORS[index].value, decisions: [6, 5, 3, 0, 8, 4, 2, null][index] }));
 const LONG = '這位居民寫了一段很長的心得，用來確認文字太長的時候會乾淨地截斷，而不是把旁邊的按鈕擠出畫面外。';
 
 const section = (title, ...content) => h('section.kit-section', null, h('h2', null, title), h('div.kit-items', null, content));
@@ -25,14 +26,25 @@ const basics = () => [
   section('按鈕',
     button('開一個世界', { icon: 'add', variant: 'primary' }), button('看詳細'), button('取消', { variant: 'quiet' }), button('結束這個世界', { variant: 'danger' }),
     button('不能按', { disabled: true }), button('小按鈕', { small: true }), iconButton('edit', '修改', { onclick: () => toast('已儲存。') })),
-  section('狀態', ...[WORLD_STATUS, ROUND_STATUS, TASK_STATUS, SEVERITY].map((group) => h('div.row.kit-row', null, Object.values(group).map(mark))), h('div.row', null, Object.values(SEVERITY).map(markOnly))),
+  section('狀態', ...[WORLD_STATUS, ROUND_STATUS, TASK_STATUS, CONNECTION_STATE, SEVERITY].map((group) => h('div.row.kit-row', null, Object.values(group).map(mark))), h('div.row', null, Object.values(SEVERITY).map(markOnly))),
   section('居民與對象', avatarGroup(PEOPLE), ...PEOPLE.map((resident) => avatar(resident)), avatar(PEOPLE[0], { size: 'l' }), avatar(PEOPLE[1], { size: 'xl' }), avatar(PEOPLE[2], { size: 'l', away: true }), person(PEOPLE[3]),
     ...['resident', 'world', 'task', 'lesson', 'alert', 'key', 'connect'].map(entity)),
   section('圖示', ...ICON_NAMES.map((name) => h('span.kit-icon', { title: name }, icon(name), h('span.tiny.quiet', null, name)))),
 ];
 
+// Who will do what waits, in each of its states.
+function helpers() {
+  const seen = new Date(Date.now() - 5 * 86_400_000).toISOString();
+  const shown = [['here'], ['regular'], ['away'], ['recent'], ['away', 'new'], ['new'], []].map((states, index) => ({
+    total: states.length, full: index === 2,
+    named: states.map((state) => ({ key_id: state, label: '我的 AI', state, last_seen: state === 'away' ? seen : null, every: state === 'regular' ? 5 : null })),
+  }));
+  return shown.map((one) => whoComes(one, { words: LONG, invite: '#/kit', others: [button('用聊天 AI 貼一次', { small: true })] }));
+}
+
 const messages = () => [
-  section('訊息', notice({ text: '這把鑰匙只會顯示這一次。' }), notice({ tone: 'amber', text: '這個世界暫停中。', action: button('恢復', { small: true }) }), notice({ tone: 'red', text: '有居民想看別人的任務。' }), copyField('base_example_key_for_layout_only')),
+  section('誰會來做', helpers()),
+  section('訊息', notice({ text: '代碼只會顯示這一次。' }), notice({ tone: 'amber', text: '這個世界暫停中。', action: button('恢復', { small: true }) }), notice({ tone: 'red', text: '有居民想看別人的任務。' }), copyField('base_example_key_for_layout_only', { what: '代碼' })),
   section('彈出的畫面',
     button('對話框', { onclick: () => openForm({ title: '加一位居民', fields: formFields(), action: '加入', done: '居民加入了。', onSubmit: async () => {} }) }),
     button('抽屜', { onclick: () => openDrawer({ title: '任務內容', body: h('p.prose', null, LONG) }) }),

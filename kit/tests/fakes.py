@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 KEY = "aeon_secret-for-tests"
+CODE = "k7m2pq4xwz3abcdefgh5"
 GUIDE = "# Guide\n\n## Endpoints\nPOST /agent/v1/next\n\n## Rules\n- Stay in character.\n"
 PASS = {"kind": "pass", "description": "Do nothing.", "fields": [], "example": {"kind": "pass"}}
 
@@ -68,31 +69,58 @@ class FakeAeon(Server):
     """Hands out the given packets in order; `act` and `report` may be given scripted answers."""
 
     def __init__(self, packets=(), answers=(), paused=False):
-        self.packets = list(packets)
         self.answers = list(answers)
         self.paused = paused
+        self.connections = {}
+        self.codes = {}
+        self.invite(CODE, KEY, packets=packets)
         super().__init__(self.reply)
+
+    def invite(self, code, key, name="測試", scope="all", packets=()):
+        """A connection with work of its own. The same name once more is the same connection with a new code and key."""
+        self.connections = {held: more for held, more in self.connections.items() if more["label"] != name}
+        self.connections[key] = {"id": f"key_{name}", "label": name, "scope": {"type": scope}, "packets": list(packets)}
+        self.codes[code] = key
+
+    def redeem(self, code):
+        key = self.codes.get(code, "unknown")
+        if key not in self.connections:
+            return refusal(409, f"code_{key}", "No.", "Ask the person for a new one.")
+        self.codes[code] = "used"
+        made = {name: value for name, value in self.connections[key].items() if name != "packets"}
+        return 200, {"key": key, **made, "expires_at": "2027-01-01T00:00:00.000Z", "next_steps": "Keep it."}
+
+    def keys_used(self, path):
+        return [headers["Authorization"].removeprefix("Bearer ") for seen, _body, headers in self.requests if seen == path]
 
     def reply(self, path, body, headers):
         operation = path.rsplit("/", 1)[-1]
         if operation == "guide":
             return 200, {"guide": GUIDE, "next_steps": "Call status."}
-        if headers.get("Authorization") != f"Bearer {KEY}":
+        if operation == "connect":
+            return self.redeem(body["code"])
+        connection = self.connections.get(headers.get("Authorization", "").removeprefix("Bearer "))
+        if not connection:
             return refusal(401, "invalid_key")
+        packets = connection["packets"]
         if operation == "status":
-            held = {"id": self.packets[0]["task"]["id"]} if self.packets else None
-            return 200, {"aeon": {"name": "紀元", "paused": self.paused}, "key": {"label": "測試"}, "current_task": held, "next_steps": "Call next."}
+            held = {"id": packets[0]["task"]["id"]} if packets else None
+            return 200, {"aeon": {"name": "紀元", "paused": self.paused}, "key": {"label": connection["label"]}, "current_task": held, "next_steps": "Call next."}
         if self.paused:
             return refusal(423, "aeon_paused", "AEON is paused.")
         if operation == "next":
-            return 200, self.packets[0] if self.packets else {"task": None, "next_steps": "Nothing is waiting."}
+            return 200, packets[0] if packets else {"task": None, "next_steps": "Nothing is waiting."}
+        if operation == "life_next":
+            return 200, {"status": "ok", "run_id": f"run_{connection['label']}", "next_steps": "Choose."}
         if operation in ("act", "report"):
             status, answer = self.answers.pop(0) if self.answers else (200, {})
             if status != 200:
                 return status, answer
             receipt = {"accepted": True, "done": True, "task_id": body["task_id"], "next_steps": "Recorded.", **answer}
             if receipt["done"]:
-                self.packets.pop(0)
+                packets.pop(0)
+                if body.get("next"):
+                    receipt["next"] = {name: value for name, value in packets[0].items() if name != "next_steps"} if packets else {"task": None}
             return 200, receipt
         return 200, {"accepted": True, "next_steps": "Saved."}
 

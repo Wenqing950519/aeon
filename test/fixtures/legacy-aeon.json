@@ -1,0 +1,338 @@
+{
+  "format": "aeon-backup-1",
+  "exported_at": "2026-12-26T08:00:00.000Z",
+  "fingerprint": "63005e867a5c3be13198a4e4e496eb0dd269c2ce12f8053bdce569ff80c959d0",
+  "tables": {
+    "settings": [],
+    "residents": [
+      {
+        "id": "res_g6bll3c3uw",
+        "name": "居民1",
+        "persona": "看潮汐的人。",
+        "core": {
+          "role": "",
+          "values": "",
+          "boundaries": ""
+        },
+        "color": "#3b82f6",
+        "status": "active",
+        "head_version": "mv_4zkwt3sfby",
+        "auto_approve": false,
+        "demo": false,
+        "created_at": "2026-12-26T08:00:00.000Z",
+        "updated_at": "2026-12-26T08:00:00.000Z"
+      }
+    ],
+    "memory_versions": [
+      {
+        "id": "mv_5744bhb7r6",
+        "resident_id": "res_g6bll3c3uw",
+        "seq": 1,
+        "parent_id": null,
+        "reason": "initial",
+        "items": [],
+        "hash": "6555f68b86b755141143b72472547981a990540ea82f00787cf18b47ecb2fb8d",
+        "note": null,
+        "created_at": "2026-12-26T08:00:00.000Z"
+      },
+      {
+        "id": "mv_4zkwt3sfby",
+        "resident_id": "res_g6bll3c3uw",
+        "seq": 2,
+        "parent_id": "mv_5744bhb7r6",
+        "reason": "edit",
+        "items": [
+          {
+            "id": "mem_wsphhghzki",
+            "text": "河口退潮後看得到石階。",
+            "kind": "lesson",
+            "importance": 5,
+            "source": {
+              "via": "admin"
+            },
+            "added": "2026-12-26T08:00:00.000Z"
+          }
+        ],
+        "hash": "8a0f11855c02198b78b8a82b9dd2c55f75ccefb5fcf63b015c72bc303d01f4ca",
+        "note": "",
+        "created_at": "2026-12-26T08:00:00.000Z"
+      }
+    ],
+    "lessons": [
+      {
+        "id": "les_kvcgtyjsb6",
+        "resident_id": "res_g6bll3c3uw",
+        "text": "潮水晚到。",
+        "kind": "lesson",
+        "importance": 5,
+        "source": {
+          "world_id": "wld_xof32czymd",
+          "round": 1,
+          "task_id": "tsk_2wo7zzp77w",
+          "via": "ai",
+          "client": null,
+          "model": null
+        },
+        "proposed_by": "key_k3izsts5g7",
+        "status": "pending",
+        "flags": [],
+        "note": null,
+        "final_text": null,
+        "version_id": null,
+        "created_at": "2026-12-26T08:00:00.000Z",
+        "reviewed_at": null
+      }
+    ],
+    "worlds": [
+      {
+        "id": "wld_xof32czymd",
+        "name": "升級測試",
+        "template": "harbor",
+        "purpose": "在貨物有限的港口市集裡，用自己的點數和判斷做決定。",
+        "config": {
+          "supply": 3
+        },
+        "limits": {
+          "max_rounds": 10
+        },
+        "mode": "auto",
+        "guidelines": "請專注於這個世界的目的，用居民自己的身分做決定。不要岔題，也不要聯絡世界以外的人或網站。",
+        "status": "running",
+        "pause_reason": null,
+        "round": 1,
+        "round_status": "collecting",
+        "revision": 2,
+        "seed": 208,
+        "state": {
+          "supply": 3,
+          "last_round": 0,
+          "tick": 1,
+          "accounts": {
+            "s01": {
+              "balance": 1000,
+              "fills": []
+            }
+          },
+          "awake": [
+            "s01"
+          ],
+          "cleared": [],
+          "board": [],
+          "objects": {},
+          "inbox": {
+            "s01": []
+          },
+          "cursor": {
+            "s01": 0
+          },
+          "calendar": []
+        },
+        "freeze_memory": true,
+        "demo": false,
+        "created_at": "2026-12-26T08:00:00.000Z",
+        "updated_at": "2026-12-26T08:00:00.000Z"
+      }
+    ],
+    "seats": [
+      {
+        "world_id": "wld_xof32czymd",
+        "seat": "s01",
+        "resident_id": "res_g6bll3c3uw",
+        "memory_version": "mv_4zkwt3sfby"
+      }
+    ],
+    "events": [
+      {
+        "world_id": "_aeon",
+        "seq": 1,
+        "round": 0,
+        "kind": "resident_created",
+        "actor": {
+          "kind": "admin"
+        },
+        "data": {
+          "resident_id": "res_g6bll3c3uw",
+          "name": "居民1",
+          "memory_version": "mv_5744bhb7r6",
+          "demo": false
+        },
+        "at": "2026-12-26T08:00:00.000Z",
+        "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "hash": "d157fc10ed1dbab4d464a944b4612988903f6482b7eb1f44e64340cd16c21c78"
+      },
+      {
+        "world_id": "_aeon",
+        "seq": 2,
+        "round": 0,
+        "kind": "memory_edit",
+        "actor": {
+          "kind": "admin"
+        },
+        "data": {
+          "resident_id": "res_g6bll3c3uw",
+          "memory_version": "mv_4zkwt3sfby",
+          "seq": 2,
+          "hash": "8a0f11855c02198b78b8a82b9dd2c55f75ccefb5fcf63b015c72bc303d01f4ca"
+        },
+        "at": "2026-12-26T08:00:00.000Z",
+        "prev_hash": "d157fc10ed1dbab4d464a944b4612988903f6482b7eb1f44e64340cd16c21c78",
+        "hash": "37980eb9ea670da4be29a3b7ae960e70a166ffbe62a6aab9c9b66c137a84d904"
+      },
+      {
+        "world_id": "wld_xof32czymd",
+        "seq": 1,
+        "round": 0,
+        "kind": "world_created",
+        "actor": {
+          "kind": "admin"
+        },
+        "data": {
+          "settings": {
+            "name": "升級測試",
+            "template": "harbor",
+            "template_version": 1,
+            "purpose": "在貨物有限的港口市集裡，用自己的點數和判斷做決定。",
+            "guidelines": "請專注於這個世界的目的，用居民自己的身分做決定。不要岔題，也不要聯絡世界以外的人或網站。",
+            "config": {
+              "supply": 3
+            },
+            "mode": "auto",
+            "seed": 208,
+            "freeze_memory": true
+          },
+          "limits": {
+            "max_rounds": 10
+          },
+          "seats": [
+            {
+              "seat": "s01",
+              "resident_id": "res_g6bll3c3uw",
+              "name": "居民1"
+            }
+          ],
+          "state_hash": "071fe653d10e21c3a6106fed3769ca0b1fd843accbaac4a85cae10ee51d95f97"
+        },
+        "at": "2026-12-26T08:00:00.000Z",
+        "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "hash": "76dcf74653b3bde256d30ac84546a55c4adb62d8ce33dda4d8d5c0e740b8b527"
+      },
+      {
+        "world_id": "wld_xof32czymd",
+        "seq": 2,
+        "round": 0,
+        "kind": "world_started",
+        "actor": {
+          "kind": "admin"
+        },
+        "data": {},
+        "at": "2026-12-26T08:00:00.000Z",
+        "prev_hash": "76dcf74653b3bde256d30ac84546a55c4adb62d8ce33dda4d8d5c0e740b8b527",
+        "hash": "67589f55301ff033333b67f3adf90c4fa72b945acd5a7c451d4a81979ae56fc5"
+      },
+      {
+        "world_id": "wld_xof32czymd",
+        "seq": 3,
+        "round": 1,
+        "kind": "round_opened",
+        "actor": {
+          "kind": "admin"
+        },
+        "data": {
+          "awake": [
+            "s01"
+          ],
+          "woken": null,
+          "state_hash": "071fe653d10e21c3a6106fed3769ca0b1fd843accbaac4a85cae10ee51d95f97"
+        },
+        "at": "2026-12-26T08:00:00.000Z",
+        "prev_hash": "67589f55301ff033333b67f3adf90c4fa72b945acd5a7c451d4a81979ae56fc5",
+        "hash": "9e6e8fcbc46b0b9085cd68dec66ea711a9de45c92440565c23c1d7a9a22fcb3f"
+      },
+      {
+        "world_id": "_aeon",
+        "seq": 3,
+        "round": 0,
+        "kind": "key_created",
+        "actor": {
+          "kind": "admin"
+        },
+        "data": {
+          "key_id": "key_k3izsts5g7",
+          "label": "測試鑰匙",
+          "scope": "all",
+          "world_id": null,
+          "resident_id": null
+        },
+        "at": "2026-12-26T08:00:00.000Z",
+        "prev_hash": "37980eb9ea670da4be29a3b7ae960e70a166ffbe62a6aab9c9b66c137a84d904",
+        "hash": "e7e5a3a7efb25e2bdac1ecdfeb3052d5bc36bfa66463bf99d500a56106f1920d"
+      },
+      {
+        "world_id": "_aeon",
+        "seq": 4,
+        "round": 0,
+        "kind": "lesson_proposed",
+        "actor": {
+          "kind": "key",
+          "id": "key_k3izsts5g7"
+        },
+        "data": {
+          "lesson_id": "les_kvcgtyjsb6",
+          "resident_id": "res_g6bll3c3uw",
+          "task_id": "tsk_2wo7zzp77w",
+          "via": "ai",
+          "flags": []
+        },
+        "at": "2026-12-26T08:00:00.000Z",
+        "prev_hash": "e7e5a3a7efb25e2bdac1ecdfeb3052d5bc36bfa66463bf99d500a56106f1920d",
+        "hash": "b01f6afb455d29938d334557fa77c84dac26638ed46ecb60b3d65a0314e45a15"
+      },
+      {
+        "world_id": "_aeon",
+        "seq": 5,
+        "round": 0,
+        "kind": "resident_changed",
+        "actor": {
+          "kind": "admin"
+        },
+        "data": {
+          "resident_id": "res_g6bll3c3uw",
+          "changed": {
+            "persona": "看潮汐的人。"
+          }
+        },
+        "at": "2026-12-26T08:00:00.000Z",
+        "prev_hash": "b01f6afb455d29938d334557fa77c84dac26638ed46ecb60b3d65a0314e45a15",
+        "hash": "0306a07c24fc355777a3e62fe4dc77534310cdfcfabc4682f26e80d3ef50b499"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "tsk_2wo7zzp77w",
+        "kind": "turn",
+        "world_id": "wld_xof32czymd",
+        "seat": "s01",
+        "resident_id": "res_g6bll3c3uw",
+        "round": 1,
+        "title": "第 1 回合：居民1的決定",
+        "brief": "",
+        "deliverable": null,
+        "status": "claimed",
+        "claimed_by": "key_k3izsts5g7",
+        "last_key": "key_k3izsts5g7",
+        "done_by": null,
+        "done_via": null,
+        "done_client": null,
+        "done_model": null,
+        "lease_until": "2026-12-26T08:20:00.000Z",
+        "attempts": 1,
+        "expiries": 0,
+        "memory_version": "mv_4zkwt3sfby",
+        "result": null,
+        "created_at": "2026-12-26T08:00:00.000Z",
+        "updated_at": "2026-12-26T08:00:00.000Z"
+      }
+    ],
+    "alerts": []
+  }
+}

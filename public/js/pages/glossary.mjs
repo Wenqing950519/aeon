@@ -8,7 +8,8 @@ const TEXT = {
   back: '設定',
   filter: '找一個詞',
   engineers: '給工程師看的對照',
-  nothing: '找不到這個詞，換個說法試試。',
+  nothing: '名詞表裡沒有這個詞。換個說法，或到使用說明裡找。',
+  guide: '看使用說明',
   clear: '清除搜尋',
 };
 
@@ -20,16 +21,16 @@ function splitSections(markdown) {
 
 const drawSection = (markdown) => h('section', null, renderMarkdown(markdown));
 
-// Hides rows that do not match, then every section left without a row.
-function applyFilter(root, wanted) {
-  const isMatch = (row) => row.textContent.toLowerCase().includes(wanted);
+// Hides the rows that lack one of the words, then every section left without a row.
+function applyFilter(root, words) {
+  const isMatch = (row) => words.every((word) => row.textContent.toLowerCase().includes(word));
   let found = 0;
   for (const section of root.querySelectorAll('section')) {
     const matches = [...section.querySelectorAll('tbody tr')].filter((row) => {
       row.hidden = !isMatch(row);
       return !row.hidden;
     });
-    section.hidden = wanted !== '' && matches.length === 0;
+    section.hidden = words.length > 0 && matches.length === 0;
     found += matches.length;
   }
   return found;
@@ -41,10 +42,10 @@ async function render(ctx) {
   const divider = h('h2.glossary-divider', null, TEXT.engineers);
   const engineers = h('div', null, divider, engineering.map(drawSection));
   const search = h('input.input', { type: 'search', placeholder: TEXT.filter, 'aria-label': TEXT.filter, oninput: update });
-  const nothing = h('div', { hidden: true }, emptyState({ text: TEXT.nothing, action: button(TEXT.clear, { onclick: () => { search.value = ''; update(); search.focus(); } }) }));
-  const body = h('div.glossary.scroll', { tabindex: 0, 'aria-label': TEXT.title }, drawSection(first), engineers, nothing);
+  const nothing = h('div', { hidden: true }, emptyState({ text: TEXT.nothing, action: [button(TEXT.clear, { onclick: () => { search.value = ''; update(); search.focus(); } }), h('a.link', { href: '#/guide' }, TEXT.guide)] }));
+  const body = h('div.glossary.scroll', { tabindex: 0, role: 'region', 'aria-label': TEXT.title }, drawSection(first), engineers, nothing);
   function update() {
-    const found = applyFilter(body, search.value.trim().toLowerCase());
+    const found = applyFilter(body, search.value.toLowerCase().split(/\s+/).filter(Boolean));
     nothing.hidden = found > 0;
     engineers.hidden = !engineers.querySelector('section:not([hidden])');
     body.scrollTop = 0;

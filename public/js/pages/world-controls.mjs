@@ -2,7 +2,7 @@
 import { button, facts } from '../components.mjs';
 import { saveFile } from '../files.mjs';
 import { numberField, openForm } from '../forms.mjs';
-import { confirmAction, openDrawer, openMenu, toast } from '../overlay.mjs';
+import { confirmAction, menuButton, openDrawer, openOverlay, runAction, toast } from '../overlay.mjs';
 import { formatDate, h } from '../ui.mjs';
 import { isEpisode } from '../rounds.mjs';
 import { WORLD_MODE } from '../words.mjs';
@@ -21,8 +21,10 @@ const TEXT = {
   finish: '結束世界', finishTitle: '要結束這個世界嗎？', finishText: '結束後不能再開新的回合，還沒完成的任務會取消。紀錄會留著。', finished: '世界結束了。',
   demo: '示範代打一回合', demoSteps: '示範代打做完', notAi: '不是 AI', demoTitle: '用固定規則替還沒交的居民出招，不是 AI',
   demoDone: '示範代打做完了。', demoHeld: (count) => `示範代打做完了，還有 ${count} 件正由 AI 處理，要等它交。`,
-  more: '更多', settings: '看世界的設定', settingsTitle: '這個世界的設定', download: '匯出紀錄檔', check: '檢查紀錄',
-  downloaded: '紀錄檔下載好了。', fileName: (name) => `${name}-紀錄檔.json`,
+  more: '更多', settings: '看世界的設定', settingsTitle: '這個世界的設定', check: '檢查紀錄',
+  record: '匯出紀錄檔', download: '下載', downloaded: '紀錄檔下載好了。', fileName: (name) => `${name}-紀錄檔.json`, cancel: '取消', result: '看結果',
+  recordText: '紀錄檔是全部的經過，用來檢查和保存。裡面也有居民之間的悄悄話，和只給某一位看的結果。',
+  recordOthers: '要給別人看，請用「看結果」那一頁。它會寫清楚裡面有什麼，也能複製、列印。',
   template: '範本', purpose: '目的', guidelines: '守則', mode: '怎麼進行', memory: '記憶', frozen: '凍結在開始那一刻', fresh: '跟著居民更新', created: '開設時間',
 };
 const MAX_ROUNDS = 1000;
@@ -87,11 +89,25 @@ const CONTROLS = {
 
 // ---- Behind 更多 ----
 
-const downloadRecord = async (ctx, world) => saveFile(TEXT.fileName(world.name), await ctx.api.get(`/worlds/${world.id}/export`));
+const readRecord = (ctx, world) => ctx.api.get(`/worlds/${world.id}/export`);
 
-async function checkRecord(ctx, world) {
-  showRecordCheck(await ctx.api.post('/verify', await ctx.api.get(`/worlds/${world.id}/export`)), { title: TEXT.check });
-}
+// The file holds what residents told each other in secret. Whoever takes it for the result to pass on learns that here.
+const openRecord = (ctx, world) => openOverlay({
+  title: TEXT.record, width: 460,
+  body: h('div.stack', null, h('p', null, TEXT.recordText), h('p.soft', null, TEXT.recordOthers)),
+  foot: ({ close }) => [
+    button(TEXT.cancel, { onclick: close }), button(TEXT.result, { href: `#/worlds/${world.id}/report` }),
+    button(TEXT.download, {
+      icon: 'download', variant: 'primary',
+      onclick: async (node) => {
+        const isSaved = await runAction(node, async () => saveFile(TEXT.fileName(world.name), await readRecord(ctx, world)), { done: TEXT.downloaded });
+        if (isSaved) close();
+      },
+    }),
+  ],
+});
+
+const checkRecord = async (ctx, world) => showRecordCheck(await ctx.api.post('/verify', await readRecord(ctx, world)), { title: TEXT.check });
 
 const openSettings = (world) => openDrawer({
   title: TEXT.settingsTitle,
@@ -109,12 +125,12 @@ async function finishWorld(ctx, world, node) {
 
 const menuItems = (ctx, world) => [
   { label: TEXT.settings, icon: 'settings', run: () => openSettings(world) },
-  { label: TEXT.download, icon: 'download', run: (node) => ctx.act(node, () => downloadRecord(ctx, world), { done: TEXT.downloaded }) },
+  { label: TEXT.record, icon: 'download', run: () => openRecord(ctx, world) },
   { label: TEXT.check, icon: 'search', run: (node) => ctx.act(node, () => checkRecord(ctx, world)) },
   world.status !== 'finished' && { label: TEXT.finish, icon: 'retire', run: (node) => finishWorld(ctx, world, node) },
 ];
 
 export const worldControls = (ctx, detail) => [
-  button(TEXT.more, { variant: 'quiet', onclick: (node) => openMenu(node, menuItems(ctx, detail.world)) }),
+  menuButton(TEXT.more, () => menuItems(ctx, detail.world), { variant: 'quiet' }),
   ...CONTROLS[detail.world.status](ctx, detail),
 ];

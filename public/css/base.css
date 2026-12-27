@@ -9,6 +9,7 @@ body {
   font: 400 var(--text-m) / 1.5 var(--font);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overflow-wrap: break-word;
 }
 
 h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
@@ -23,6 +24,7 @@ button { cursor: pointer; }
 svg { display: block; }
 [hidden] { display: none !important; }
 
+[data-stop]:focus-visible { outline-offset: -2px; }
 :focus-visible {
   outline: 2px solid var(--world);
   outline-offset: 2px;
@@ -43,7 +45,9 @@ svg { display: block; }
 /* Layout helpers */
 .row { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .row-wide { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-width: 0; }
-.stack { display: grid; align-content: start; gap: var(--s3); min-width: 0; }
+/* A long name or folder without a space wraps instead of making its column wider than the space there is. */
+.stack, .stack-tight { display: grid; grid-auto-columns: minmax(0, 1fr); }
+.stack { align-content: start; gap: var(--s3); min-width: 0; }
 .push { margin-left: auto; }
 .grow { flex: 1; min-width: 0; }
 .scroll { overflow: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }

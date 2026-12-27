@@ -1,0 +1,40 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "results", "new_findings"],
+  "properties": {
+    "summary": { "type": "string" },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "verdict", "how", "observed"],
+        "properties": {
+          "id": { "type": "string" },
+          "verdict": { "type": "string", "enum": ["holds", "broken", "blue_was_right", "undecided"] },
+          "how": { "type": "string" },
+          "observed": { "type": "string" }
+        }
+      }
+    },
+    "new_findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "severity", "area", "claim", "reproduction", "observed", "expected", "executed"],
+        "properties": {
+          "title": { "type": "string" },
+          "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+          "area": { "type": "string" },
+          "claim": { "type": "string" },
+          "reproduction": { "type": "string" },
+          "observed": { "type": "string" },
+          "expected": { "type": "string" },
+          "executed": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,8 @@
 // The script player: fixed rules that fill in for missing AIs so a person can watch a world move.
 // It is not an AI. Everything it does goes through the real engine and is recorded as via "script".
-import { applyAction, applyRuling, requireRunning, rngFor, settleRound } from './engine.mjs';
+import { applyAction, applyRuling, collectTogether, previousTurns, requireRunning, rngFor, settleRound } from './engine.mjs';
 import { AeonError } from './errors.mjs';
+import { batchPackets } from './packet.mjs';
 import { decisionsOf } from './seats.mjs';
 import { ADMIN, SCRIPT, requireAeonActive } from './settings.mjs';
 import { transact } from './tx.mjs';
@@ -67,31 +68,60 @@ function hostRuling({ round, intents, world_notes: before }) {
   };
 }
 
-async function playTask(ctx, task, scripted) {
-  return transact(ctx, async (tx) => {
-    await requireAeonActive(tx);
-    const world = await tx.world(task.world_id);
-    requireRunning(world);
-    const current = await tx.store.get('tasks', { id: task.id });
-    if (current.status !== 'open') return false;
-    const template = templateById(world.template);
-    if (task.kind === 'host') {
-      const ruling = hostRuling(template.hostView(world.state, await decisionsOf(tx.store, world)));
-      return applyRuling(tx, { world, task: current, ruling, who: AS_SCRIPT });
-    }
-    const history = current.result?.steps ?? [];
+async function playSeat(tx, world, task, scripted, batch) {
+  const template = templateById(world.template);
+  for (let count = 1; count <= MAX_MOVES; count++) {
+    const history = task.result?.steps ?? [];
     const rng = rngFor(world.seed, `script:${world.round}:${task.seat}:${history.length}`);
     const action = scripted[task.seat] ?? MOVES[world.template](template.view(world.state, task.seat), rng, history);
-    return applyAction(tx, { world, task: current, action, who: AS_SCRIPT });
-  });
+    const outcome = await applyAction(tx, { world, task, action, who: AS_SCRIPT, batch, more: true });
+    if (outcome instanceof AeonError) throw outcome;
+    if (outcome.done) return count;
+  }
+  throw new Error('script exceeded episode length');
 }
 
-const openTask = (store, id, round) => store.get('tasks', { world_id: id, round, status: 'open' });
+// Apply the open turns together. A concurrent claim invalidates the staged write
+// and the retry leaves that seat to its actual holder.
+async function playTurns(tx, id, round, scripted) {
+  const world = await tx.world(id);
+  if (world.round !== round || world.round_status !== 'collecting') return 0;
+  await requireAeonActive(tx);
+  requireRunning(world);
+  const open = await tx.store.list('tasks', { where: { world_id: id, kind: 'turn', round, status: 'open' } });
+  if (!open.length) return 0;
+  const template = templateById(world.template);
+  const batch = await batchPackets(tx, world, open);
+  batch.prior = await previousTurns(tx.store, world);
+  batch.decisions = {};
+  let played = 0;
+  for (const task of open) played += await playSeat(tx, world, task, scripted, batch);
+  if (template.meta.mode !== 'episode') await collectTogether(tx, world, { decisions: batch.decisions, answered: open.map((task) => task.id) });
+  return played;
+}
 
-// Plays the open tasks of one round and leaves tasks held by a real AI alone. In a manual world
-// it also opens the round and settles it. `scripted` replaces the move of a given seat.
+async function finishRound(tx, id, round) {
+  const world = await tx.world(id);
+  if (world.round !== round || world.status !== 'running') return 0;
+  await requireAeonActive(tx);
+  if (world.round_status === 'hosting') {
+    const task = await tx.store.get('tasks', { world_id: id, kind: 'host', round, status: 'open' });
+    if (!task) return 0;
+    const template = templateById(world.template);
+    const ruling = hostRuling(template.hostView(world.state, await decisionsOf(tx.store, world)));
+    const outcome = await applyRuling(tx, { world, task, ruling, who: AS_SCRIPT });
+    if (outcome instanceof AeonError) throw outcome;
+    return 1;
+  }
+  if (world.round_status === 'ready') {
+    await settleRound(tx, world, { decisions: await decisionsOf(tx.store, world), actor: ADMIN });
+  }
+  return 0;
+}
+
+// Plays only the open tasks of the one round in which the admin asked for help.
 export async function playRound(ctx, id, { scripted = {} } = {}) {
-  await transact(ctx, async (tx) => {
+  const round = await transact(ctx, async (tx) => {
     const world = await tx.world(id);
     if (world.status === 'running' && world.round_status === 'idle') await openNextRound(tx, world);
     else {
@@ -99,20 +129,10 @@ export async function playRound(ctx, id, { scripted = {} } = {}) {
       requireRunning(world);
     }
     tx.event(id, { round: world.round, kind: 'script_called', actor: ADMIN });
+    return world.round;
   });
-  const { round } = await ctx.store.get('worlds', { id });
-  let played = 0;
-  for (let task = await openTask(ctx.store, id, round); task && played < MAX_MOVES * 12; task = await openTask(ctx.store, id, round)) {
-    const outcome = await playTask(ctx, task, scripted);
-    if (outcome instanceof AeonError) throw outcome;
-    if (outcome) played += 1;
-  }
-  await transact(ctx, async (tx) => {
-    const world = await tx.world(id);
-    if (world.round === round && world.status === 'running' && world.round_status === 'ready') {
-      await settleRound(tx, world, { decisions: await decisionsOf(tx.store, world), actor: ADMIN });
-    }
-  });
+  const turns = await transact(ctx, (tx) => playTurns(tx, id, round, scripted));
+  const host = await transact(ctx, (tx) => finishRound(tx, id, round));
   const waiting = await ctx.store.count('tasks', { world_id: id, round, status: 'claimed' });
-  return { world_id: id, round, played, still_waiting: waiting };
+  return { world_id: id, round, played: turns + host, still_waiting: waiting };
 }

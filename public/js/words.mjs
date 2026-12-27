@@ -1,6 +1,18 @@
 // What the API's fixed values are called on screen, following docs/glossary.md. One place, so every page says the same.
 const state = (label, mark, tone) => ({ label, mark, tone });
 
+export const LIFE_STATUS = {
+  closed: state('還沒開始活動', 'stopped', 'waiting'),
+  ready: state('等 AI 來', 'waiting', 'resident'),
+  busy: state('AI 進行中', 'running', 'running'),
+  resting: state('休息中', 'paused', 'waiting'),
+  paused: state('暫停中', 'paused', 'amber'),
+  unconfirmed: state('上一步待確認', 'attention', 'amber'),
+  budget_end: state('步數用完', 'stopped', 'amber'),
+};
+
+export const CONDITION = { full: '完整經歷', no_preferences: '拿掉偏好', baseline: '只留取樣時的身分' };
+
 export const WORLD_STATUS = {
   draft: state('還沒開始', 'waiting', 'waiting'),
   running: state('進行中', 'running', 'running'),
@@ -34,10 +46,26 @@ export const TASK_STATUS = {
   cancelled: state('已取消', 'stopped', 'waiting'),
 };
 
-export const KEY_STATUS = {
-  active: state('可以使用', 'done', 'done'),
+// late: nobody used the code in time, so it takes a new one. spent: it made all the choices it was allowed.
+export const CONNECTION_STATE = {
+  active: state('接上了', 'done', 'done'),
+  waiting: state('還沒接上', 'waiting', 'waiting'),
+  late: state('代碼過期了', 'attention', 'amber'),
+  spent: state('次數用完了', 'stopped', 'waiting'),
   expired: state('已過期', 'stopped', 'waiting'),
   revoked: state('已收回', 'stopped', 'waiting'),
+};
+
+// Whether an AI will come for what waits, by the words of the API. full: as many as may at the same time are at work.
+// nobody: there is none.
+export const HELPER_STATE = {
+  here: state('正在做別的', 'running', 'running'),
+  regular: state('會自己來', 'running', 'running'),
+  full: state('要等一位做完', 'waiting', 'waiting'),
+  recent: state('剛剛連上過', 'waiting', 'waiting'),
+  away: state('離開了', 'paused', 'amber'),
+  new: state('還沒接上', 'waiting', 'waiting'),
+  nobody: state('沒有人', 'attention', 'amber'),
 };
 
 export const LESSON_STATUS = {
@@ -53,9 +81,17 @@ export const SEVERITY = {
 };
 
 export const TASK_KIND = { turn: '回合任務', host: '主持任務', assignment: '交辦任務' };
-export const MEMORY_KIND = { lesson: '心得', skill: '做法', fact: '事實' };
+export const MEMORY_KIND = { lesson: '經驗', skill: '做法', fact: '事實' };
 export const WORLD_MODE = { auto: '自動進行', manual: '我來按' };
-export const VIA = { ai: '連線的 AI', paste: '手動轉貼', script: '示範代打', admin: '管理員' };
+// What a person decides for all of AEON. Errors about these fields use the same words: src/core/errors.mjs.
+export const SETTING = {
+  name: '名稱', name_en: '英文名稱', lease_minutes: 'AI 領了任務，最多等幾分鐘', key_days: '新的連線能用幾天', memory_limit: '每位居民最多記幾條',
+  pause_on_critical: '先暫停發生問題的世界', auto_pause_minutes: '嚴重警示沒人處理，幾分鐘後全部暫停', default_guidelines: '新世界的守則',
+};
+export const VIA = { ai: '連線的 AI', paste: '用聊天 AI 貼一次', script: '示範代打', admin: '管理員' };
+// A connection by its name. A backup comes back without the connections, so what they once did can name one that is gone.
+// inWords(label): how the page puts a name that is known.
+export const connectionName = (label, inWords = String) => (label ? inWords(label) : '以前的連線');
 // Everyone who can cause an entry in the activity log.
 export const ACTOR = { ...VIA, system: '紀元自動' };
 export const ACTOR_COLOR = { ai: 'var(--cat-1)', paste: 'var(--cat-2)', script: 'var(--cat-3)', admin: 'var(--ink)', system: 'var(--waiting)' };
@@ -74,4 +110,7 @@ export const SHOP_REFUSAL = {
   other: '商店沒有接受',
 };
 
-export const KEY_SCOPE = { all: '全部都能做', world: '只限某個世界', resident: '只限某位居民', host: '只當主持人', assignment: '只做交辦任務' };
+export const KEY_SCOPE = {
+  all: '什麼任務都可以', life: '陪居民過日子', world: '只參加一個世界', assignment: '只做你交辦的事', resident: '只扮演一位居民', host: '當主持人',
+  life_web: '陪居民過日子，可讀網頁',
+};

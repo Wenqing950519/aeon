@@ -1,8 +1,10 @@
 // 居民: everyone who lives in AEON, what they remember and what they have been doing.
+import { eraPage } from './eras.mjs';
 import { miniBars, segmentBar } from '../charts.mjs';
 import { avatar, button, emptyState, meter, pageFrame, residentColor, tile, tiles } from '../components.mjs';
-import { formatNumber, h } from '../ui.mjs';
-import { readWork, tasksPerDay, taskTrack } from './resident-data.mjs';
+import { firstDay, nameDays, taskTrack } from '../time-series.mjs';
+import { formatNumber, h, timeAgo } from '../ui.mjs';
+import { lifeMark, lifeTitle } from './life-controls.mjs';
 import { addResident } from './resident-form.mjs';
 import { lessonParts } from './resident-lessons.mjs';
 
@@ -14,13 +16,10 @@ const TEXT = {
 };
 
 async function load(ctx) {
-  const [{ worlds, counts }, { residents }] = await Promise.all([ctx.readOverview(), ctx.api.get('/residents')]);
-  const work = await readWork(worlds);
-  return {
-    lessons: counts.lessons,
-    days: tasksPerDay(work),
-    residents: residents.map((resident) => ({ ...resident, days: tasksPerDay(work.filter((entry) => entry.resident === resident.id)) })),
-  };
+  const [{ residents, lessons }, life] = await Promise.all([ctx.api.get('/residents', { query: { since: firstDay() } }), ctx.api.get('/life')]);
+  const lives = new Map(life.residents.map((row) => [row.resident_id, row]));
+  const total = residents[0]?.days.map((_, day) => residents.reduce((sum, { days }) => sum + days[day], 0)) ?? [];
+  return { lessons, days: nameDays(total), residents: residents.map((resident) => ({ ...resident, life: lives.get(resident.id), days: nameDays(resident.days) })) };
 }
 
 const sum = (rows, field) => rows.reduce((total, row) => total + row[field], 0);
@@ -28,8 +27,8 @@ const sum = (rows, field) => rows.reduce((total, row) => total + row[field], 0);
 function strip({ residents, days, lessons }) {
   const memories = residents.map(({ name, color, memory_count: value }) => ({ label: name, value, color: residentColor(color) }));
   return tiles(
-    tile({ label: TEXT.memory, about: 'resident', value: sum(residents, 'memory_count'), unit: TEXT.memoryUnit, note: TEXT.memoryNote, chart: miniBars(memories, { label: TEXT.memoryNote, unit: TEXT.times }) }),
-    tile({ label: TEXT.tasks, about: 'task', value: sum(residents, 'tasks_done'), unit: TEXT.taskUnit, note: TEXT.taskNote, chart: taskTrack(days), span: 1.4 }),
+    tile({ label: TEXT.memory, about: 'resident', value: sum(residents, 'memory_count'), unit: TEXT.memoryUnit, note: TEXT.memoryNote, chart: miniBars(memories, { label: TEXT.memoryNote, unit: TEXT.times, isAlone: true }) }),
+    tile({ label: TEXT.tasks, about: 'task', value: sum(residents, 'tasks_done'), unit: TEXT.taskUnit, note: TEXT.taskNote, chart: taskTrack(days, { isAlone: true }), span: 1.4 }),
     tile({ label: TEXT.lessons, about: 'lesson', value: lessons.pending, unit: TEXT.lessonUnit, href: '#/lessons', chart: segmentBar(lessonParts(lessons), { label: TEXT.lessons }), span: 1.2 }),
   );
 }
@@ -40,24 +39,27 @@ function memoryBar({ memory_count: count, memory_limit: limit }) {
 }
 
 function residentRow(resident, busiest) {
-  const { id, name, persona, demo, days, tasks_done: done, pending_lessons: pending } = resident;
-  const worldNames = resident.worlds.map((world) => world.name);
+  const { id, name, persona, demo, life, days, tasks_done: done, pending_lessons: pending } = resident;
+  const topic = life?.goal?.text || life?.open_question || life?.last?.intent || persona || '還沒有寫個性';
+  const { total, latest } = resident.worlds;
   const away = resident.status === 'retired';
-  const worlds = worldNames.join('、');
-  const inWorlds = worldNames.length > 2 ? TEXT.manyWorlds(worldNames[0], worldNames.length) : worlds;
+  const inWorlds = total > latest.length ? TEXT.manyWorlds(latest[0], total) : latest.join('、');
   return h(`li.resident-row${away ? '.is-away' : ''}`, null,
     avatar(resident, { size: 'l', away }),
-    h('div.resident-name', null, h('div.row', null, h('a.strong', { href: `#/residents/${id}` }, name), demo && h('span.tiny.quiet', null, TEXT.demo)), h('p.small.soft.clip', { title: persona }, persona)),
+    h('div.resident-name', null,
+      h('div.row', null, h('a.strong', { href: `#/residents/${id}` }, h('span.clip', null, name)), demo && h('span.tiny.quiet', null, TEXT.demo), life && lifeMark(life)),
+      h('p.small.soft.clip', { title: topic }, topic),
+      life?.last && h('p.tiny.quiet.clip', null, timeAgo(life.last.at), ' · ', lifeTitle(life.last))),
     memoryBar(resident),
     h('div.task-cell', null, taskTrack(days, { height: 26, full: busiest }), h('span.small.soft', null, TEXT.count(formatNumber(done)))),
-    h('span.small.soft.clip-2', { title: worlds }, inWorlds || TEXT.noWorld),
+    h('span.small.soft.clip-2', { title: inWorlds }, inWorlds || TEXT.noWorld),
     pending ? button(TEXT.review(pending), { small: true, href: `#/residents/${id}?tab=lessons` }) : h('span.small.quiet', null, TEXT.none));
 }
 
 function draw(ctx, data) {
   const { residents } = data;
   if (!residents.length) {
-    return pageFrame({ title: TEXT.title, body: emptyState({ page: true, title: TEXT.empty, text: TEXT.text, action: button(TEXT.add, { variant: 'primary', onclick: () => addResident(ctx) }) }) });
+    return pageFrame({ title: TEXT.title, aside: data.switcher, actions: data.controls, body: emptyState({ page: true, title: TEXT.empty, text: TEXT.text, action: button(TEXT.add, { variant: 'primary', onclick: () => addResident(ctx) }) }) });
   }
   const active = residents.filter(({ status }) => status === 'active');
   const retired = residents.filter(({ status }) => status === 'retired');
@@ -65,8 +67,8 @@ function draw(ctx, data) {
   const list = (rows) => h('ul', null, rows.map((resident) => residentRow(resident, busiest)));
   return pageFrame({
     title: TEXT.title,
-    aside: h('span.soft', null, TEXT.people(active.length)),
-    actions: [button(TEXT.add, { icon: 'add', variant: 'primary', onclick: () => addResident(ctx) })],
+    aside: data.switcher,
+    actions: [...data.controls, button(TEXT.add, { icon: 'add', variant: 'primary', onclick: () => addResident(ctx) })],
     body: h('div.roster', null, strip(data), h('div.scroll', { 'data-scroll': 'roster' },
       h('div.resident-row.roster-head', { 'aria-hidden': true }, h('span'), TEXT.columns.map((label) => h('span', null, label))),
       list(active), retired.length > 0 && [h('h2.roster-retired', null, TEXT.retired), list(retired)])),
@@ -84,6 +86,6 @@ export default {
       ctx.setQuery({ new: null });
       addResident(ctx);
     }
-    return ctx.live({ selector: 'div.whole', load: () => load(ctx), draw: (data) => draw(ctx, data) });
+    return eraPage(ctx, '/residents', () => load(ctx), (data) => draw(ctx, data));
   },
 };

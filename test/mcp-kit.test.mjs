@@ -33,5 +33,5 @@ test('nothing else in the folder, or outside it, can be read', async () => {
 test('without a file reader the kit is absent and the recipes still work', async (context) => {
   assert.equal((await fetcher({})('/kit/aeon.py')).status, 404);
   const { recipes } = await openBase(context).must('GET', '/api/recipes');
-  assert.deepEqual(recipes.slice(0, 4).map((recipe) => recipe.surface), ['paste', 'prompt', 'runner', 'mcp']);
+  assert.deepEqual(recipes.slice(0, 4).map((recipe) => recipe.surface), ['paste', 'prompt', 'mcp', 'runner']);
 });

@@ -106,16 +106,35 @@ const openWithKeyboard = (open) => (event) => {
 };
 
 // columns: [{ label, cell: (row) => node or text, number, bar: (row) => value, tone, color: (row) => css }]. A `bar` column draws a small bar beside its number.
+// A row that opens something needs an id: the keyboard stays on it when the table is drawn again.
 export function table({ label, columns, rows: items, onOpen, isSelected }) {
   const largest = columns.map(({ bar }) => (bar ? Math.max(0, ...items.map((row) => bar(row) ?? 0)) : 0));
   const head = columns.map((column) => h(`th${column.number || column.bar ? '.is-number' : ''}`, { scope: 'col' }, column.label));
   const line = (row) => {
     const open = onOpen && (() => onOpen(row));
-    const props = open && { tabindex: 0, onclick: open, onkeydown: openWithKeyboard(open), 'aria-selected': isSelected?.(row) ? 'true' : null };
+    const props = open && { tabindex: 0, onclick: open, onkeydown: openWithKeyboard(open), 'aria-selected': isSelected?.(row) ? 'true' : null, 'data-focus': `${label}-${row.id}` };
     return h(`tr${open ? '.is-link' : ''}`, props, columns.map((column, index) => h(`td${column.number || column.bar ? '.is-number' : ''}`, null,
       column.bar ? barCell(column.bar(row), largest[index], column, row) : column.cell(row))));
   };
   return h('div.table-wrap', { 'data-scroll': label }, h('table.table', { 'aria-label': label }, h('thead', null, h('tr', null, head)), h('tbody', null, items.map(line))));
+}
+
+const PAGER = { back: '上一頁', forward: '下一頁', here: (first, last) => `${first} 到 ${last}`, total: (count) => `，共 ${count}` };
+
+// The way through a list too long for one page: list is { from, shown, total }, or { from, shown, has_more } where nobody
+// counts how long it is. onMove(from) opens another part, and size is the length of a full page. A list that fits only
+// says how long it is.
+export function pager({ from, shown, total, has_more: hasMore = from + shown < total }, { size, name, onMove }) {
+  if (from === 0 && !hasMore) return h('span.num.quiet', null, formatNumber(shown));
+  const step = (shape, to, isOpen) => {
+    const node = iconButton(shape, PAGER[shape], { small: true, onclick: () => isOpen && onMove(to) });
+    node.setAttribute('data-focus', `${name}-${shape}`);
+    if (!isOpen) node.setAttribute('aria-disabled', 'true'); // not disabled: the keyboard would be lost on the last page
+    return node;
+  };
+  return h('span.pager', { role: 'group', 'aria-label': name },
+    h('span.num.quiet', null, PAGER.here(formatNumber(from + 1), formatNumber(from + shown)), total !== undefined && PAGER.total(formatNumber(total))),
+    step('back', Math.max(0, from - size), from > 0), step('forward', from + size, hasMore));
 }
 
 // How much of a limit is used. text explains it to screen readers and on hover.
@@ -140,6 +159,7 @@ export function tabs({ label, items, selected = items[0].id, onSelect }) {
       heads[index].setAttribute('aria-selected', String(item.id === id));
       heads[index].tabIndex = item.id === id ? 0 : -1;
       if (item.id === id) {
+        content.setAttribute('aria-label', item.label);
         fill(content, item.draw());
         fill(tools, item.tools?.());
       }
@@ -166,17 +186,20 @@ export function choice({ label, options, value, onChange }) {
   return group;
 }
 
-// A drop-down that filters at once, without a form around it. options: [{ value, label }]
+const optionNode = ({ value, label, options }) => (options ? h('optgroup', { label }, options.map(optionNode)) : h('option', { value }, label));
+
+// A drop-down that filters at once, without a form around it. options: [{ value, label }], or [{ label, options }] for
+// some that belong together.
 export function filterSelect({ label, options, value, onChange }) {
-  const node = h('select.input.filter', { 'aria-label': label, 'data-focus': label, onchange: () => onChange(node.value) }, options.map((option) => h('option', { value: option.value }, option.label)));
+  const node = h('select.input.filter', { 'aria-label': label, 'data-focus': label, onchange: () => onChange(node.value) }, options.map(optionNode));
   node.value = value ?? '';
   return node;
 }
 
 // ---- States and messages ----
 
-// One sentence, one action. page: centred, for a whole empty page.
-export const emptyState = ({ title, text, action, page = false }) => h(`div.empty${page ? '.is-page' : ''}`, null, title && h('h2', null, title), text && h('p', null, text), action);
+// One sentence, one action. page: centred, for a whole empty page. isAlone: there is no frame with a title around it.
+export const emptyState = ({ title, text, action, page = false, isAlone = false }) => h(`div.empty${page || isAlone ? '.is-page' : ''}`, null, title && h(isAlone ? 'h1' : 'h2', null, title), text && h('p', null, text), action);
 
 export const errorState = (error, retry) => h('div.empty', { role: 'alert' }, h('p', null, error.message), retry && button('再試一次', { onclick: retry }));
 
@@ -188,18 +211,25 @@ export function notice({ tone = 'neutral', text, action }) {
   return h(`div.notice.t-${tone}`, null, markIcon(shape), h('span.grow', null, text), action);
 }
 
-// Text the admin has to carry elsewhere, such as a key or a prompt.
-export function copyField(text, { label = '複製' } = {}) {
-  const block = h('pre', { tabindex: 0 }, text);
+// Text the admin has to carry elsewhere, such as a key or a prompt. what: the few words that name it, for everybody who
+// hears the button without seeing what stands around it. onCopy() runs whichever way the text gets onto the clipboard.
+// variant is that of the button.
+export function copyField(text, { what, label = `複製${what}`, variant, onCopy = () => {} }) {
+  const block = h('pre', { tabindex: 0, role: 'group', 'aria-label': what ?? '要複製的文字', oncopy: onCopy }, text);
   async function copy(node) {
     try {
       await navigator.clipboard.writeText(text);
+      onCopy();
       fill(node, icon('copy'), '已複製');
     } catch {
+      // Refused, as on an address without https. Copying what is selected still works there.
       getSelection().selectAllChildren(block);
-      fill(node, '已選取，請按 Ctrl+C');
+      if (document.execCommand('copy')) {
+        getSelection().removeAllRanges();
+        fill(node, icon('copy'), '已複製');
+      } else fill(node, '已選取，請按 Ctrl+C');
     }
     setTimeout(() => fill(node, icon('copy'), label), 2400);
   }
-  return h('div.copy', null, block, button(label, { icon: 'copy', small: true, onclick: copy }));
+  return h('div.copy', null, block, button(label, { icon: 'copy', small: true, variant, onclick: copy }));
 }

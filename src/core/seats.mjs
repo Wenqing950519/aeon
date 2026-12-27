@@ -1,11 +1,12 @@
 // Who sits where in a world, and what they decided. Shared by the engine and everything that reads.
+import { compareSeats } from '../templates/shape.mjs';
 
 export async function namesOf(store, worldId) {
-  const names = {};
-  for (const { seat, resident_id: id } of await store.list('seats', { where: { world_id: worldId }, order: 'seat' })) {
-    names[seat] = (await store.get('residents', { id })).name;
-  }
-  return names;
+  const seats = await store.list('seats', { where: { world_id: worldId }, columns: ['seat', 'resident_id'] });
+  const ids = seats.map((row) => row.resident_id);
+  const people = await store.list('residents', { where: { id: { in: ids } }, columns: ['id', 'name'] });
+  const names = new Map(people.map(({ id, name }) => [id, name]));
+  return Object.fromEntries(seats.sort((a, b) => compareSeats(a.seat, b.seat)).map((row) => [row.seat, names.get(row.resident_id)]));
 }
 
 export async function decisionsOf(store, world) {
@@ -16,5 +17,5 @@ export async function decisionsOf(store, world) {
 // Text for a person: codes become names, and the API names given as hints disappear.
 export const forPeople = (text, names) => text
   .replace(/（`[^`]*`）/g, '')
-  .replace(/\bs\d\d\b/g, (code) => names[code] ?? code)
+  .replace(/\bs\d{2,3}\b/g, (code) => names[code] ?? code)
   .replaceAll('`', '');

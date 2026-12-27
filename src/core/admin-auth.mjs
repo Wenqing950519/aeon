@@ -5,10 +5,12 @@
 //   admin_account   { salt, hash, iterations, generation }
 //   admin_tries     wrong and unfinished guesses of the last 15 minutes, at most 300
 //   admin_strangers requests without a valid key in the current minute, counted per caller
-import { exportAeon, importAeon } from './backup.mjs';
+import { exportAeon } from './backup.mjs';
 import { sha256 } from './canonical.mjs';
+import { restoreCopy } from './copies.mjs';
 import { newId } from './random.mjs';
 import { ADMIN, SYSTEM, changeSetting } from './settings.mjs';
+import { tryCopy, tryFile } from './trial.mjs';
 import { AEON_LOG, transact } from './tx.mjs';
 
 const ACCOUNT = 'admin_account';
@@ -29,6 +31,7 @@ const STRANGER_CALLERS = 1000;
 
 const REFUSALS = {
   sign_in_needed: { status: 401, zh: '請先登入。' },
+  signed_out: { status: 401, zh: '有人登出或換了密碼，請重新登入。' },
   setup_needed: { status: 409, zh: '還沒有設定密碼，請先完成第一次設定。' },
   setup_done: { status: 409, zh: '第一次設定已經完成，請直接登入。' },
   wrong_code: { status: 403, zh: '設定碼不正確。' },
@@ -180,19 +183,25 @@ async function openSession(auth, { generation }) {
   return `${expires}.${generation}.${await signature(auth, expires, generation)}`;
 }
 
-async function isValidSession(auth, session) {
+// 'good', or 'ended' when somebody signed out or changed the password before its time was up. Null for anything else.
+async function stateOf(auth, session) {
   const [expires, generation, signed, ...rest] = session.split('.');
-  if (!signed || rest.length) return false;
-  if (!(await sameText(signed, await signature(auth, expires, generation)))) return false;
-  if (!(Number(expires) > auth.ctx.now())) return false;
-  return String((await readAccount(auth.ctx.store))?.generation) === generation;
+  if (!signed || rest.length) return null;
+  if (!(await sameText(signed, await signature(auth, expires, generation)))) return null;
+  if (!(Number(expires) > auth.ctx.now())) return null;
+  return String((await readAccount(auth.ctx.store))?.generation) === generation ? 'good' : 'ended';
+}
+
+async function isAny(auth, sessions, state) {
+  for (const session of sessions) if (await stateOf(auth, session) === state) return true;
+  return false;
 }
 
 // True when any of these holds. The rest is ignored: a stray cookie does not spoil a good one.
-export async function isSignedIn(auth, sessions) {
-  for (const session of sessions) if (await isValidSession(auth, session)) return true;
-  return false;
-}
+export const isSignedIn = (auth, sessions) => isAny(auth, sessions, 'good');
+
+// Of a caller who is not signed in: ended on purpose, and not only run out. The page then keeps nothing.
+export const wasSignedOut = (auth, sessions) => isAny(auth, sessions, 'ended');
 
 export const needsSetup = async ({ ctx }) => !(await readAccount(ctx.store));
 
@@ -250,9 +259,12 @@ const cookieName = (isHttps) => (isHttps ? '__Host-aeon_admin' : 'aeon_admin');
 export const sessionCookie = (session, isHttps) =>
   `${cookieName(isHttps)}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${session ? SESSION_SECONDS : 0}${isHttps ? '; Secure' : ''}`;
 
+// A browser sends one, and at most a stray one or two beside it. The work of checking more is not done for anybody.
+const MOST_SESSIONS = 5;
+
 export function readSessions(header, isHttps) {
   const start = `${cookieName(isHttps)}=`;
-  return (header ?? '').split(';').map((part) => part.trim()).filter((part) => part.startsWith(start)).map((part) => part.slice(start.length));
+  return (header ?? '').split(';').map((part) => part.trim()).filter((part) => part.startsWith(start)).slice(0, MOST_SESSIONS).map((part) => part.slice(start.length));
 }
 
 // Requests without a valid key. `limiter.check(caller)` answers true while the caller may go on.
@@ -275,4 +287,11 @@ export async function isTooNoisy({ ctx, limiter }, address) {
 
 export const exportWithoutAccount = (ctx) => exportAeon(ctx, { own: OWN_ROWS });
 
-export const importKeepingAccount = (ctx, input) => importAeon(ctx, input, { own: OWN_ROWS });
+// The receiving side keeps its own account when it checks or restores a file.
+export const placeBesideAccount = (limits) => ({ own: OWN_ROWS, limits });
+
+export const restoreBesideAccount = (ctx, { name, seen }) => restoreCopy(ctx, name, { own: OWN_ROWS, seen });
+
+export const tryFileWithoutAccount = (ctx, file) => tryFile(ctx, file, { own: OWN_ROWS });
+
+export const tryCopyWithoutAccount = (ctx, name) => tryCopy(ctx, name, { own: OWN_ROWS });
