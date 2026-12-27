@@ -1,0 +1,72 @@
+[
+  {
+    "path": "/?space=daily",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/?space=legacy",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/app.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/space.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/space-picker.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/home-cover.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/exploration-form.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/exploration.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/exploration-report.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/css/pages/exploration.css",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/kit/AGENTS.md",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/kit/runner.py",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/api/explorations",
+    "status": 401,
+    "ok": true
+  },
+  {
+    "path": "/api/spaces",
+    "status": 401,
+    "ok": true
+  }
+]
