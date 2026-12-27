@@ -23,9 +23,20 @@ npx.cmd wrangler whoami
 
 ### 1. 先強制使用加密連線
 
-到 [Cloudflare 儀表板](https://dash.cloudflare.com)，點你的網域，左邊選單點 SSL/TLS，再點 Edge Certificates，把 Always Use HTTPS 打開。
+到 [Cloudflare 儀表板](https://dash.cloudflare.com) 確認這個網址使用 HTTPS。儀表板的檔案由 Cloudflare 直接送出，第一次設定密碼前要先確認 HTTP 也會轉到 HTTPS。已經有轉址就不用重複設定。
 
-這一步一定要在上線之前做，不然之後設定的管理員密碼可能用沒有加密的連線送出。儀表板的檔案由 Cloudflare 直接送出，不經過紀元的程式，所以只能在這裡設定。它對整個網域有效。
+**只設定紀元**。同一個網域還有其他網站時，紀元用一條只套用在 `http://aeon.lisheng.cv/*` 的路由。它把原來的路徑和查詢參數一起轉到 HTTPS，沒有連到資料庫。HTTPS 保留原有的自訂網域。
+
+以下指令適用於已有紀元自訂網域的站。第一次啟用這條路由或修改轉址才需要執行。若使用不同網址，先確認設定檔、程式和測試都使用自己的網址。檢查最後一行的七個結果都通過。
+
+```powershell
+node --test ops/https/redirect.test.mjs
+npx.cmd wrangler deploy --config ops/https/wrangler.json --dry-run
+npx.cmd wrangler deploy --config ops/https/wrangler.json
+node scripts/deploy.mjs --check
+```
+
+**設定整個網域**。若所有網站都應使用 HTTPS，點你的網域，左邊選單點 SSL/TLS，再點 Edge Certificates，把 Always Use HTTPS 打開。這會影響底下所有網站。若從紀元專用路由改用網域設定，確認設定已生效後，只在 Workers Routes 移除紀元的 HTTP 路由，保留 HTTPS 自訂網域。
 
 ### 2. 上線
 

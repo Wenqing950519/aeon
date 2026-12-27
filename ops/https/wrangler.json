@@ -1,0 +1,16 @@
+{
+  "name": "aeon-http-redirect",
+  "main": "redirect.mjs",
+  "compatibility_date": "2026-12-17",
+  "routes": [
+    {
+      "pattern": "http://aeon.lisheng.cv/*",
+      "zone_name": "lisheng.cv"
+    }
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  }
+}
