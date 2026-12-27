@@ -14,6 +14,7 @@ const SEND_FILE = 'Save the JSON as a UTF-8 file and send that file, for example
 
 // What a person calls each request field. Fields missing here are shown by their API name.
 const FIELD_NAMES = {
+  instruction: '個人指示', instructions: '居民指示',
   description: '簡介', page: '頁碼', book_id: '館藏項目', query: '搜尋詞', reading_hint: '閱讀方向', search_scope: '搜尋範圍', resource_id: '學習入口',
   era: '名單', enabled: '可以活動', grant: '再給幾步', social: '參加留言板', web_sources: '公開網頁', research: '研究副本', condition: '取樣內容', snapshots: '取樣', learning: '副本學習',
   name: '名字', persona: '個性', core: '核心設定', role: '角色', values: '價值觀', boundaries: '底線', color: '代表色', auto_approve: '自動通過心得',

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
 from threading import Barrier, Event
 import unittest
 from unittest.mock import Mock, patch
@@ -213,7 +214,8 @@ class TimedExploration(unittest.TestCase):
             '{"kind":"discover","tool":{"action":"open","result_id":"r-one"}}',
             '{"open_question":"Where is the time series?"}',
             '{"kind":"discover","tool":{"action":"library","book_id":"reading-one"},"directed":true}',
-            '{"kind":"discover","tool":{"action":"note","title":"Next question","text":"Compare the instruments."}}',
+            '{"kind":"discover","tool":{"action":"note","title":"Next question","text":"Compare the instruments."},'
+            '"result":{"lesson":{"text":"When comparing arrival times, identify the wave type first."}}}',
         ])
         result = {"result_id": "r-one", "title": "Tremor archive", "url": "https://example.org/tremors", "summary": "Instrument records"}
         view = {"tools": ["index", "note", "search", "open", "library"], "choices": ["discover"],
@@ -274,6 +276,50 @@ class TimedExploration(unittest.TestCase):
         self.assertEqual(saved[0]["result"], {"goal": {"action": "set", "text": "Compare kinds of tremors"}})
         self.assertEqual(saved[2]["result"], {"open_question": "Where is the time series?"})
         self.assertEqual(saved[3]["result"], {})
+        self.assertEqual(saved[4]["result"], {"lesson": {"text": "When comparing arrival times, identify the wave type first."}})
+
+    def test_each_resident_can_adopt_their_instruction_or_reflect_independently(self):
+        mine = "整理走訪證據並分析限制"
+        neighbor = "僅另一位居民可見"
+        for instruction, adopted in ((mine, True), (mine, False), ("", False)):
+            with self.subTest(instruction=instruction, adopted=adopted):
+                window = exploration(instructions={"a": instruction, "b": neighbor})
+                self.window.observe(response(window), sent_at=0)
+                discovery = {"instruction": instruction, "tools": [], "choices": []}
+                packet = response(window, **{**self.packet, "language": "English"}, discovery=discovery)
+                choice = {"kind": "reflect", "intent": "Review my evidence", "reason": "Consider the limitations"}
+                if adopted:
+                    choice["directed"] = True
+                lesson = {"text": "Repeated observations are needed before generalizing."}
+                prepares, commits, messages = [], [], []
+
+                def send(url, **kwargs):
+                    operation = url.split("/")[-1]
+                    body = kwargs["body"]
+                    if operation == "completions":
+                        messages.append(body["messages"])
+                        reply = choice if len(messages) == 1 else {"open_question": "", "lesson": lesson}
+                        return 200, {"choices": [{"message": {"content": json.dumps(reply)}}]}
+                    if operation == "life_prepare":
+                        prepares.append(body)
+                        return 200, response(window, **{**self.packet, "revision": 2, "kind": "reflect"},
+                                             action_id=body["action_id"])
+                    if operation == "life_commit":
+                        commits.append(body)
+                        return 200, response(window, **{**self.packet, "revision": 3}, accepted=True, outcome="ok", released=True)
+                    return 200, response(window, aeon={"paused": False})
+
+                with patch.object(runner, "request_json", side_effect=send):
+                    self.worker.step(packet)
+                self.assertEqual(len(prepares), 1)
+                self.assertEqual(prepares[0].get("directed", False), adopted)
+                self.assertEqual(commits[0]["result"]["lesson"], lesson)
+                context = json.loads(messages[0][1]["content"])
+                self.assertEqual(context["discovery"]["instruction"], instruction)
+                self.assertNotIn("exploration", context)
+                self.assertNotIn(neighbor, messages[0][1]["content"])
+                self.assertNotIn(mine, messages[0][0]["content"])
+                self.assertIn("discovery.instruction", messages[0][0]["content"])
 
     def test_search_choices_show_the_fields_for_the_current_scope(self):
         worker = runner.LifeRunner(self.client, self.model, Mock(), allow_search=True)

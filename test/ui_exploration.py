@@ -89,11 +89,23 @@ def brief_directions(page):
     assert "discovery.library.books" in proof["offline"] and "外部檢索服務" not in proof["offline"]
 
 
+def resident_box(page, resident):
+    return page.locator(f"input[name=resident_ids][value={resident!r}]")
+
+
+def custom_instruction(page, resident):
+    rows = page.locator(".explore-resident")
+    row = rows.nth(resident) if isinstance(resident, int) else rows.filter(has=resident_box(page, resident))
+    row.get_by_role("button", name="自訂指示", exact=False).click()
+    return row.get_by_role("textbox")
+
+
 def time_first(browser):
     with server() as url:
         for i in range(24):
             api(url, "residents", {"name": f"新居民 {i + 1}"})
         page = browser.new_page(viewport={"width": 1280, "height": 900}, color_scheme="dark")
+        page.set_default_timeout(6000)
         page.add_init_script("navigator.clipboard.writeText = async text => { window.copied = text }")
         page.goto(f"{url}/#/overview")
         page.get_by_role("button", name="開始限時探索", exact=True).click()
@@ -103,10 +115,38 @@ def time_first(browser):
         expect(page.locator("input[name=step_limit]")).to_be_hidden()
         page.locator("dialog").screenshot(path=OUT / "time-first.png", animations="disabled")
         page.set_viewport_size({"width": 360, "height": 740})
+        page.get_by_text("選居民與自訂指示", exact=True).click()
+        assert page.locator("dialog .pick").evaluate("list => list.clientHeight <= innerHeight * .3")
+        count = page.locator("dialog .life-picks [role=status]")
+        expect(count).to_have_text("已選 24 / 24 位")
+        expect(page.locator("dialog .pick")).not_to_contain_text("還有 0 步")
+        expect(page.get_by_role("button", name="全選", exact=True)).to_be_visible()
+        page.get_by_role("button", name="清除", exact=True).click()
+        expect(count).to_have_text("已選 0 / 24 位")
+        boxes = page.locator("input[name=resident_ids]")
+        for i in range(3):
+            boxes.nth(i).check()
+        personal = boxes.first.input_value()
+        instruction = custom_instruction(page, 0)
+        expect(instruction).to_have_attribute("maxlength", "1000")
+        expect(instruction).to_be_focused()
+        instruction.fill("從他自己的興趣出發，查證兩種說法。")
+        expect(custom_instruction(page, 1)).to_have_value("")
+        custom_instruction(page, 2).fill("這位被取消，指示不隨表單送出。")
+        boxes.nth(2).uncheck()
+        expect(page.locator("input[name=resident_ids]:checked")).to_have_count(2)
+        expect(count).to_have_text("已選 2 / 24 位")
+        instruction = custom_instruction(page, personal)
+        assert page.locator("dialog .pick").evaluate("list => list.scrollWidth <= list.clientWidth + 1")
+        assert instruction.evaluate("field => field.getBoundingClientRect().bottom <= field.closest('.pick').getBoundingClientRect().bottom")
+        page.locator("dialog").screenshot(path=OUT / "explore-instructions-mobile.png", animations="disabled")
         with page.expect_response(lambda r: r.url.endswith("/api/explorations") and r.request.method == "POST") as resp:
             page.locator("dialog button[type=submit]").click()
+        posted = resp.value.request.post_data_json
+        assert posted["instructions"] == {personal: "從他自己的興趣出發，查證兩種說法。"} and "reading_hint" not in posted
         made = resp.value.json()
         s = made["session"]
+        assert s["instructions"] == posted["instructions"] and len(s["resident_ids"]) == 2
         assert s["time_first"] and s["minutes"] == 120 and s["web_limit"] == 0
         assert s["funded"] == s["step_limit"] == 1000 and not s["started_at"]
         read_library(url, made["code"])
@@ -147,10 +187,14 @@ def run():
         expect(page.locator("input[name=step_limit]")).to_be_hidden()
         fits()
         page.screenshot(path=OUT / "explore-24.png", animations="disabled")
-        direction = page.locator("[name=reading_hint]")
+        residents_picker = page.get_by_text("選居民與自訂指示", exact=True)
+        residents_picker.click()
+        personal = page.locator("input[name=resident_ids]").first.input_value()
+        direction = custom_instruction(page, 0)
         expect(direction).to_have_value("")
         direction_text = "博弈論、《理想國》，也找找不同看法"
         direction.fill(direction_text)
+        residents_picker.click()
         page.get_by_text("進階設定", exact=True).click()
         page.locator("input[name=grant]").fill("0")
         expect(submit).to_be_disabled()
@@ -174,10 +218,11 @@ def run():
             click("建立本次連線並複製提示詞")
         made = resp.value.json()
         assert all(made["session"][name] for name in ["search", "social", "compute"])
-        assert made["session"]["search_scope"] == "wiki" and made["session"]["reading_hint"] == direction_text
+        assert made["session"]["search_scope"] == "wiki" and made["session"]["instructions"] == {personal: direction_text}
         assert made["session"]["minutes"] == 240 and not made["session"]["started_at"]
         page.get_by_text("等待雲端接入", exact=True).first.wait_for()
         assert page.evaluate("code => window.copied.includes(code) && !JSON.stringify(localStorage).includes(code)", made["code"])
+        assert page.evaluate("text => window.copied.includes('discovery.instruction') && !window.copied.includes(text)", direction_text)
         click("重新拿代碼")
         with page.expect_response(lambda r: r.url.endswith("/renew")) as renewed:
             click("確認更換")
@@ -216,20 +261,29 @@ def run():
         expect(page.get_by_text("兩條路的距離差", exact=True).first).to_be_visible()
         page.locator(".explore-source").first.scroll_into_view_if_needed()
         page.screenshot(path=OUT / "explore-report-mobile.png", animations="disabled")
+        click("關閉")
+        click("開始限時探索")
+        residents_picker.click()
+        expect(custom_instruction(page, personal)).to_have_value("")
+        click("取消")
+        click("探索紀錄")
         click("接續這批居民")
         expect(page.locator("input[name=resident_ids]:checked")).to_have_count(24)
         expect(page.locator("input[name=grant]")).to_have_value("")
+        residents_picker.click()
+        direction = custom_instruction(page, personal)
         expect(direction).to_have_value(direction_text)
         direction.clear()
+        residents_picker.click()
         click("30 分鐘")
         fits()
         page.screenshot(path=OUT / "explore-next-mobile.png", animations="disabled")
         assert len(api(url, "explorations")["sessions"]) == 1
-        page.get_by_text("檢查或更改參與居民", exact=True).click()
+        residents_picker.click()
         click("清除")
-        page.locator("input[name=resident_ids]").first.check()
+        resident_box(page, personal).check()
         fits()
-        page.get_by_text("檢查或更改參與居民", exact=True).click()
+        residents_picker.click()
         click("自訂")
         page.locator("input[name=minutes]").fill("15")
         page.get_by_text("進階設定", exact=True).click()
@@ -244,7 +298,7 @@ def run():
         expect(page.get_by_text("最多 5 步", exact=False)).to_be_visible()
         with page.expect_request(lambda r: r.url.endswith("/api/explorations") and r.method == "POST") as posted:
             click("建立本次連線並複製提示詞")
-        assert "search_scope" not in posted.value.post_data_json and not posted.value.post_data_json.get("reading_hint")
+        assert "search_scope" not in posted.value.post_data_json and not posted.value.post_data_json.get("instructions")
         page.get_by_text("等待雲端接入", exact=True).first.wait_for()
         click("立即停止")
         click("確認停止")
@@ -299,7 +353,7 @@ def run():
                 expect(page.get_by_role("button", name=name)).to_have_count(0)
         assert not errors, errors
         browser.close()
-        print("24 residents, temporary grants, renew, index, computation, publishing, wrap, stop, reports, resuming, 360px and research isolation passed")
+        print("24 residents, private instructions, two-person selection, resume, timed exploration, reports, 360px and research isolation passed")
 
 
 if __name__ == "__main__":

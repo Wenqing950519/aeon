@@ -1,5 +1,6 @@
 // A single row per authorization. All changes use the same compare-and-set as the
 // lease / reservation they accompany, including the first successful handoff.
+import { readInstructions, saveInstructions } from './exploration-instructions.mjs';
 import { explorationReport } from './exploration-report.mjs';
 import { AeonError, mustFind } from './errors.mjs';
 import { releaseLife } from './identity.mjs';
@@ -96,7 +97,7 @@ async function initialPeople(tx, ids, grant) {
 }
 
 export async function createExploration(ctx, input) {
-  onlyFields(input, ['resident_ids', 'minutes', 'step_limit', 'parallelism', 'grant', 'time_first', 'web_limit', 'search', 'search_scope', 'reading_hint', 'social', 'compute']);
+  onlyFields(input, ['resident_ids', 'minutes', 'step_limit', 'parallelism', 'grant', 'time_first', 'web_limit', 'search', 'search_scope', 'reading_hint', 'instructions', 'social', 'compute']);
   const resident_ids = readList(input, 'resident_ids', { min: 1, max: 200 });
   const minutes = readInteger(input, 'minutes', { min: 1, max: 1440 });
   const parallelism = readInteger(input, 'parallelism', { min: 1, max: 200, fallback: 1 });
@@ -109,6 +110,8 @@ export async function createExploration(ctx, input) {
   const search_scope = readOption(input, 'search_scope', search ? ['wiki', 'web'] : ['wiki'], 'wiki');
   const reading_hint = readText(input, 'reading_hint', { max: 240, fallback: '' });
   keepKeysOutOfContent(reading_hint);
+  const instructions = readInstructions(input, resident_ids, reading_hint);
+  const instruction_count = Object.keys(instructions).length;
   const social = readFlag(input, 'social');
   const compute = readFlag(input, 'compute');
   if (search && !web_limit) throw new AeonError('invalid_input', { field: 'web_limit', zh: '開放搜尋時，請至少給一次查詢。', en: 'must be positive when search is enabled' });
@@ -122,15 +125,16 @@ export async function createExploration(ctx, input) {
     const fixed = web_limit > 0 && initial_people.some((person) => person.fixed);
     const funded = time_first ? step_limit : initial_people.reduce((sum, life) => sum + grant + (life.enabled ? life.continuous ? step_limit : life.remaining : 0), 0);
     const value = {
-      id, time_first, funded, resident_ids, minutes, wrap_minutes: Math.min(minutes / 10, 10), step_limit, steps_used: 0,
+      id, instruction_count, time_first, funded, resident_ids, minutes, wrap_minutes: Math.min(minutes / 10, 10), step_limit, steps_used: 0,
       parallelism, fixed, search, search_scope, reading_hint, social, compute, grant, grant_used: 0, grants: {}, web_limit, web_used: 0, initial_people, participant_ids: [],
       created_at, expires_at, code_until, started_at: null, wrap_at: null, ends_at: null, ended_at: null,
       settled_at: null, reason: null, last_seen: null,
     };
     value.capabilities = permissions(value);
     tx.insert('settings', { key: name(id), value });
+    saveInstructions(tx, id, instructions);
     tx.event(AEON_LOG, { kind: 'exploration_created', actor: ADMIN, data: { key_id: id, minutes, time_first, grant, web_limit, parallelism, search, search_scope, social, compute } });
-    return { session: publicSession(value, tx.at, (await readAeonState(tx.store)).paused), code };
+    return { session: { ...publicSession(value, tx.at, (await readAeonState(tx.store)).paused), instructions }, code };
   });
 }
 

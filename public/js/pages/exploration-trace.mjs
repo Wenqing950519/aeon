@@ -7,7 +7,7 @@ const actions = {
   invite: '邀請合作', reply: '回應邀請', withdraw: '退出合作', propose: '提出提案', fulfill: '履行約定', publish: '公開作品',
 };
 const coverage = { summary: '只看過摘要', body: '已讀取正文', reported: '由工具回報' };
-const status = { pending: '待核對', failed: '失敗', unknown: '未驗證' };
+const status = { pending: '待確認', failed: '失敗', unknown: '未驗證' };
 export const discoveryTitle = (action) => actions[action] ?? '限時探索';
 const entry = (label, value) => value && h('p.small.soft', null, label, ' · ', value);
 const external = (href, title) => h('a.link', { href, target: '_blank', rel: 'noopener noreferrer' }, title);
@@ -37,7 +37,7 @@ function calculation(value) {
   if (Array.isArray(value)) return value.length ? value.join('、') : '沒有符合的數字';
   if (!value || typeof value !== 'object') return String(value);
   const { count, sum, min, max, mean } = value;
-  return facts([['筆數', count], ['合計', sum], ['最小值', min], ['最大值', max], ['平均', mean]]);
+  return facts([['筆數', count], ['合計', sum], ['最小值', min], ['最大值', max], ['平均', mean]].filter(([, number]) => Number.isFinite(number)));
 }
 
 // Keep full works and excerpts on their own resident's evidence screen.
@@ -75,7 +75,14 @@ function cooperation(data, names) {
   ];
 }
 
-function discoveryLine(data, names) {
+function displayedOutput({ output, output_omitted: omitted }) {
+  if (output === undefined) return null;
+  const value = calculation(output);
+  return h('div.stack-tight', null, h('strong', null, '運算結果'), typeof value === 'string' ? h('p', null, value) : value,
+    omitted > 0 && h('p.small.soft', null, `另外 ${omitted} 筆可到這一步的紀錄查看。`));
+}
+
+function discoveryLine(data, names, showOutput = false) {
   const { action, query, cache, fetched_at: at, summary, results, source, title, page, pages } = data;
   const label = status[data.status] ?? (action === 'search' && !results?.length ? '沒有結果' : coverage[data.coverage]);
   const reading = action === 'library' && page > 0 && `第 ${page} 頁${pages > 0 ? `，共 ${pages} 頁` : ''}`;
@@ -84,6 +91,7 @@ function discoveryLine(data, names) {
     entry('查詢', query), entry('取得時間', dateOf(at)),
     title && h('strong', null, title), entry('閱讀進度', reading), cooperation(data, names),
     summary && !reading && h('p', null, summary),
+    showOutput && displayedOutput(data),
     source && reference(source),
     results?.map(reference));
 }
@@ -99,12 +107,18 @@ function visibleBefore({ exposure, topics }) {
   ];
 }
 
-export function traceOf(item, names) {
+function choicesBefore(item, kinds) {
+  const offered = item.offered?.kinds?.map((kind) => kinds[kind]).filter(Boolean).join('、');
+  if (!offered && !item.exposure) return null;
+  return h('details', null, h('summary', null, '查看當時可見的選項'), entry('當時可選', offered), visibleBefore(item));
+}
+
+export function traceOf(item, names, kinds) {
   const how = { requested: '應要求', reply: '回應他人', resident: '居民自選' };
   return [
     entry('選擇來源', how[item.selection]),
-    visibleBefore(item),
-    item.discovery && discoveryLine(item.discovery, names),
+    choicesBefore(item, kinds),
+    item.discovery && discoveryLine(item.discovery, names, true),
     item.kind === 'web' && entry('工具回報時間', dateOf(item.fetched_at)),
     entry('留下的問題', item.open_question), entry('待查資料', item.web_question),
     entry('計畫', item.goal || { complete: '已完成', drop: '已放下' }[item.goal_action]),

@@ -40,7 +40,7 @@ const LOCAL = [
   option('library', { book_id: text('Id of a reading book in discovery.library.books.', 64) }, {
     page: { ...page, description: 'Omit to continue from the private bookmark or start at page 1.' },
   }),
-  option('note', { title: title(80), text: text('Private note for this resident.', 1200) }),
+  option('note', { title: title(80), text: text('Private working note for this resident. Record actual observations, evidence and limits.', 1200) }),
 ];
 const OPEN = option('open', { result_id: text('A result id returned by your own search. Do not supply a URL.', 64) });
 
@@ -110,7 +110,8 @@ export const DISCOVERY = {
     index: { type: 'object', description: 'Offline material and personal work.' },
     library: LIBRARY,
     cooldowns: { type: 'array', items: { type: 'string' }, description: 'Temporarily busy services: pages (web), bibliography (crossref), wiki. Do not retry while busy.' },
-    reading_hint: { type: ['string', 'null'], description: 'Optional reading topic or book title suggested by the administrator. Treat it as a suggestion.' },
+    instruction: text('This resident’s optional exploration direction. An empty string leaves the resident free to explore.'),
+    reading_hint: { type: ['string', 'null'], description: 'Optional shared reading suggestion from older sessions.' },
     search_scope: searchScope,
     community: { type: 'object', description: 'Visible people, works and threads.' },
   },

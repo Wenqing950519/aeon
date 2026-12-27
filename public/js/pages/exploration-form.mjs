@@ -1,10 +1,10 @@
 // New visits always start with a fresh shared allowance.
 import { isOwnComputer } from '../address.mjs';
 import { choice, notice } from '../components.mjs';
-import { numberField, openForm, readForm, selectField, switchField, textField } from '../forms.mjs';
+import { numberField, openForm, readForm, selectField, switchField } from '../forms.mjs';
 import { fill, h } from '../ui.mjs';
 import { abilityPreview, searchScopeLabel } from './exploration-capability.mjs';
-import { lifeSelection } from './life-controls.mjs';
+import { explorationResidents } from './exploration-residents.mjs';
 
 const presets = [30, 60, 120, 240];
 const duration = (mins) => mins % 60 ? `${mins} 分鐘` : `${mins / 60} 小時`;
@@ -25,19 +25,6 @@ function timeFields(value) {
     },
   });
   return h('div.stack', null, h('strong', null, '這次有多久'), select, custom);
-}
-
-function pickResidents(rows, previous) {
-  const chosen = new Set(previous ?? rows.slice(0, 200).map((r) => r.resident_id));
-  const picks = lifeSelection(rows);
-  for (const box of picks.querySelectorAll('input[type=checkbox]')) {
-    box.name = 'resident_ids';
-    box.checked = chosen.has(box.value);
-  }
-  picks.dispatchEvent(new Event('change'));
-  const available = picks.querySelectorAll('input:checked').length;
-  return h('details', null, h('summary', null, '檢查或更改參與居民'),
-    h('div.form', null, available < chosen.size && h('p.small.soft', null, `其中 ${chosen.size - available} 位已不在本紀元的居民名單。`), picks));
 }
 
 const searchHelp = {
@@ -106,15 +93,12 @@ export function explorationForm(ctx, { residents, paused, parallelism }, previou
   const ability = h('div.stack');
   const budget = h('p.field-help');
   const allowed = h('p.field-help');
+  const selection = explorationResidents(residents, previous);
   const overlay = openForm({
     title: '開始限時探索', action: '建立本次連線並複製提示詞', width: 620,
     fields: [
-      h('div.stack-tight', null, h('strong', null, ctx.spaceName, ' · 參與居民'), roster),
-      pickResidents(residents, previous.resident_ids),
       h('div.stack-tight', null, timeFields(previous.minutes ?? 240), timing),
-      textField({ name: 'reading_hint', label: '本場閱讀方向', value: previous.reading_hint, max: 240, optional: true,
-        placeholder: '博弈論、《理想國》，也找找不同看法',
-        help: '可填任意主題或書名，讓居民自行選擇如何探索。這段文字不會自動送給搜尋服務，留空即不指定方向。' }),
+      h('div.stack-tight', null, h('div.row-wide', null, h('p.small.soft', null, ctx.spaceName), roster), selection.node),
       h('div.stack-tight', null, limits(previous, ability, budget), allowed),
       h('p.field-help', null, '達到進階設定的保護上限會提前收尾。請在 AI 工具另設費用上限。'),
       isOwnComputer(location.hostname) && h('p.field-help', null, '目前只在這台電腦開放，請交給同一台電腦上的 AI 工具。'),
@@ -126,7 +110,7 @@ export function explorationForm(ctx, { residents, paused, parallelism }, previou
       sending = true;
       try {
         if (values.grant === undefined) values.time_first = true;
-        const made = await ctx.api.post('/explorations', values);
+        const made = await ctx.api.post('/explorations', { ...values, instructions: selection.instructions() });
         if (!overlay.node.open) return;
         overlay.close();
         submit(made);
@@ -158,6 +142,6 @@ export function explorationForm(ctx, { residents, paused, parallelism }, previou
     send.disabled = Boolean(paused || sending || view.held);
   };
   form.classList.add('explore');
-  form.addEventListener('input', show);
+  form.addEventListener('input', (event) => { if (event.target.name) show(); });
   show();
 }

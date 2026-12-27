@@ -64,9 +64,10 @@ test('exploration report uses scoped saved choices, differentiates results, and 
   assert.equal(rest.state, 'resting');
   assert.equal(untouched.state, 'not_reached');
   assert.equal(mine.revisits[0].count, 2);
-  assert.deepEqual(mine.actions.find(({ action_id }) => action_id === 'first').lesson, found.lesson);
+  const lesson = mine.actions.find(({ action_id }) => action_id === 'first').lesson;
+  assert.deepEqual([lesson.id, lesson.status, lesson.text, lesson.memory_text], [found.lesson.id, 'pending', '水位缺少第三天', null]);
   const reportText = JSON.stringify(report);
-  assert.doesNotMatch(reportText, /測試用的居民|未列在場次範圍|水位缺少第三天/);
+  assert.doesNotMatch(reportText, /測試用的居民|未列在場次範圍/);
   const step = mine.actions.find(({ action_id }) => action_id === 'reported');
   assert.equal(step.outcome, 'unverified');
   assert.equal(step.summary, '我看見一份資料。');
@@ -86,7 +87,7 @@ test('a new scene may confirm an inherited step without changing its original re
   const later = await timedScene(base, [id], 'later');
   const next = await later.nextFor(id);
   const pending = await successful(later.call('prepare', { ...identify(next), action_id: 'inherited', resume: true }));
-  await successful(later.commit(pending, { open_question: '另一場才有結果' }));
+  await successful(later.commit(pending, { open_question: '另一場才有結果', lesson: { text: '新的核對確認仍需查平日寄放。' } }));
   assert.deepEqual(await explorationReport(base.ctx, ended), original);
   assert.equal(original.pending, 1);
   const latest = await controlExploration(base.ctx, later.session.id, 'stop');
@@ -98,6 +99,8 @@ test('a new scene may confirm an inherited step without changing its original re
   assert.equal(recheck.outcome, 'confirmed');
   assert.equal(recheck.from, before.session.id);
   assert.ok(recheck.check_seq < recheck.seq);
+  assert.equal(recheck.lesson.text, '新的核對確認仍需查平日寄放。');
+  assert.equal(followup.people[0].outcomes.lessons.pending, 1);
   assert.doesNotMatch(JSON.stringify(followup), /第一場保留的問題/);
 
   const backup = await base.must('GET', '/api/aeon/export');
@@ -118,9 +121,64 @@ test('lesson review status is evaluated at settlement even when timestamps are e
   const ended = await close(base, run.session);
   const initial = await explorationReport(base.ctx, ended);
   assert.equal(initial.review, 0);
-  assert.deepEqual(initial.people[0].actions[0].lesson, { id: lesson, status: 'rejected' });
-  await review({ decision: 'approve', seen: 'rejected' });
+  const rejected = initial.people[0].actions[0].lesson;
+  assert.deepEqual([rejected.id, rejected.status, rejected.text, rejected.memory_text], [lesson, 'rejected', '側門在雨天關閉', null]);
+  await review({ decision: 'approve', seen: 'rejected', text: '場次結束後才寫入的內容' });
   assert.deepEqual(await explorationReport(base.ctx, ended), initial);
+});
+
+test('resident outcomes separate instructions, saved notes, and memory writes from reading alone', async (t) => {
+  const base = openBase(t);
+  const [id, free] = await residents(base, 2);
+  const previous = await timedScene(base, [id], 'earlier', { reading_hint: '舊版共同閱讀方向' });
+  const saveNote = async (run, action, title, text) => run.read(await run.nextFor(id), action, null, {}, { kind: 'discover', tool: { action: 'note', title, text } });
+  await saveNote(previous, 'earlier-note', '私密潮位舊標題', '先前場次的私人筆記正文');
+  const earlier = await controlExploration(base.ctx, previous.session.id, 'stop');
+  assert.equal((await explorationReport(base.ctx, earlier)).reading_hint, '舊版共同閱讀方向');
+  base.clock.minutes(1);
+  const instruction = '整理潮位資料並留下疑問。';
+  const run = await timedScene(base, [id, free], 'current', { instructions: { [id]: instruction } });
+  const index = await run.read(await run.nextFor(id), 'index', null, {}, { kind: 'discover', tool: { action: 'index', query: '潮位' } });
+  assert.ok(index.discovery.hits.some((hit) => hit.kind === 'private'));
+  await saveNote(run, 'own-note', '本場水位筆記', '把兩天的早晚水位分組，第三天的記錄還缺。');
+  const { lesson } = await run.read(await run.nextFor(id), 'lesson', 'tide', { open_question: '下游也有同樣變化嗎？', lesson: { text: '早晚讀數要分開比較。' } });
+  const approved = await base.must('POST', `/api/lessons/${lesson.id}/review`, { decision: 'approve', text: '同一時段的讀數才可直接比較。' });
+  await run.read(await run.nextFor(free), 'read-alone', 'bank');
+  const ended = await controlExploration(base.ctx, run.session.id, 'stop');
+  const report = await explorationReport(base.ctx, ended);
+  const [mine, other] = report.people;
+  assert.equal(report.reading_hint, '');
+  assert.equal(mine.instruction, instruction);
+  assert.equal(other.instruction, '');
+  assert.equal(mine.question, '下游也有同樣變化嗎？');
+  assert.deepEqual(mine.outcomes, { readings: 1, notes: 1, lessons: { approved: 1, pending: 0, rejected: 0 } });
+  assert.deepEqual(other.outcomes, { readings: 1, notes: 0, lessons: { approved: 0, pending: 0, rejected: 0 } });
+  const produced = mine.actions.find(({ action_id }) => action_id === 'own-note');
+  assert.equal(produced.note.text, '把兩天的早晚水位分組，第三天的記錄還缺。');
+  const recorded = mine.actions.find(({ action_id }) => action_id === 'lesson').lesson;
+  assert.equal(recorded.text, '早晚讀數要分開比較。');
+  assert.equal(recorded.memory_text, '同一時段的讀數才可直接比較。');
+  assert.equal(recorded.version_id, approved.lesson.version_id);
+  assert.ok(recorded.review_seq > 0);
+  assert.doesNotMatch(JSON.stringify(report), /先前場次的私人筆記正文|私密潮位舊標題/);
+});
+
+test('a long series of notes cannot bury the resident’s only lesson in a short report', async (t) => {
+  const base = openBase(t);
+  const [id] = await residents(base, 1);
+  const run = await timedScene(base, [id], 'field-notes', { time_first: true });
+  const text = '第三天前後的水位不可直接比較。';
+  await run.read(await run.nextFor(id), 'lesson', 'tide', { lesson: { text } });
+  for (let i = 1; i <= 11; i += 1) {
+    const tool = { action: 'note', title: '比較項目', text: '待查水位 ' + i };
+    await run.read(await run.nextFor(id), 'note-' + i, null, {}, { kind: 'discover', tool });
+  }
+  const ended = await controlExploration(base.ctx, run.session.id, 'stop');
+  const [person] = (await explorationReport(base.ctx, ended)).people;
+  assert.equal(person.outcomes.notes, 11);
+  assert.equal(person.actions.length, 10);
+  assert.equal(person.actions.at(-1).note.text, '待查水位 11');
+  assert.equal(person.actions[0].lesson?.text, text);
 });
 
 test('long resident histories keep exact report counts and retain the outstanding evidence', async (t) => {
@@ -241,6 +299,24 @@ test('a real prepared search appears in the admin report even if the executor ne
   await base.store.commit([{ op: 'delete', table: 'settings', where: { key: `discovery:${id}:${stepId}` } }]);
   const restored = await base.must('GET', `/api/explorations/${run.session.id}`);
   assert.deepEqual(restored.report, report);
+});
+
+test('the report keeps successful numeric outputs small and leaves calculation inputs in the step record', async (t) => {
+  const base = openBase(t);
+  const [id] = await residents(base, 1);
+  const run = await timedScene(base, [id], 'calculator', { compute: true });
+  const calculate = async (action, data, program) => run.read(await run.nextFor(id), action, null, {},
+    { kind: 'discover', tool: { action: 'compute', title: '比較觀測值', data, program } });
+  await calculate('zero', [5], 'subtract 5\nsum');
+  await calculate('series', Array.from({ length: 30 }, (_, i) => i + 90), 'subtract 90');
+  await calculate('stats', [12, 36], 'stats');
+  const session = await controlExploration(base.ctx, run.session.id, 'stop');
+  const { people: [{ actions }] } = await explorationReport(base.ctx, session);
+  assert.equal(actions[0].discovery.output, 0);
+  assert.equal(actions[1].discovery.output.length, 12);
+  assert.equal(actions[1].discovery.output_omitted, 18);
+  assert.deepEqual(actions[2].discovery.output, { count: 2, sum: 48, mean: 24, min: 12, max: 36 });
+  assert.ok(actions.every(({ discovery }) => !Object.hasOwn(discovery, 'data') && !Object.hasOwn(discovery, 'program')));
 });
 
 test('a repeated self-chosen search cites the earlier step without copying another choice', async (t) => {

@@ -1,6 +1,7 @@
 // Only the admin report uses these projections. The reservation event owns a step even
 // when its mutable attempt fields and eventual receipt belong to a later connection.
 import { titleOf } from './district.mjs';
+import { instructionsFor } from './exploration-instructions.mjs';
 import { catalogue } from './local-material.mjs';
 import { cut, rowsById } from './lookup.mjs';
 import { AEON_LOG, isoTime } from './tx.mjs';
@@ -14,6 +15,7 @@ const EARLIER_STEPS = 80;
 const ACTIVITY = ['life_taken', 'life_prepared', 'life_rechecked', 'life_committed', 'discovery_started', 'discovery_finished'];
 const REVIEWS = ['lesson_approved', 'lesson_rejected'];
 const OUTCOMES = { confirmed: 0, pending: 0, failed: 0, unverified: 0 };
+const LESSONS = { approved: 0, pending: 0, rejected: 0 };
 const NETWORK = new Set(['search', 'open']);
 const SOCIAL = new Set(['invite', 'reply', 'withdraw', 'propose', 'fulfill', 'publish']);
 const COVERAGE = { open: 'body', search: 'summary', index: 'index', library: 'local', compute: 'local', note: 'local' };
@@ -80,11 +82,16 @@ function choices(decision) {
   return { kinds, sources };
 }
 
+function lessonOf(result, receipt) {
+  const lesson = result ? receipt?.lesson : null;
+  return lesson ? { ...lesson, text: null, memory_text: null } : null;
+}
+
 function resultEvidence(result, receipt) {
   return {
     summary: text(result?.observed), fetched_at: result?.fetched_at ?? null,
     raw_outcome: result?.outcome ?? null, verification: result?.verification ?? null,
-    lesson: result ? receipt?.lesson ?? null : null, published: Boolean(result?.published),
+    lesson: lessonOf(result, receipt), published: Boolean(result?.published),
   };
 }
 
@@ -106,12 +113,24 @@ function toolLinks(evidence, tool) {
 
 function publicMatches(evidence) {
   const hits = evidence?.results ?? evidence?.hits ?? [];
-  return hits.slice(0, 6).map((hit) => ({ ...publicSource(hit), summary: text(hit.summary) }));
+  return hits.filter(({ kind }) => kind !== 'private').slice(0, 6).map((hit) => ({ ...publicSource(hit), summary: text(hit.summary) }));
 }
 
 function requestOf(evidence, tool) {
   const { query, language, fetched_at = null, cache = null, matched = null } = evidence ?? {};
   return { query: text(query ?? tool?.query) || null, language: text(language ?? tool?.language, 40) || null, fetched_at, cache, matched };
+}
+
+function numericOutput(evidence) {
+  if (evidence?.status !== 'ok') return {};
+  const { output } = evidence;
+  if (Number.isFinite(output)) return { output };
+  if (Array.isArray(output) && output.every(Number.isFinite)) {
+    return { output: output.slice(0, 12), output_omitted: Math.max(0, output.length - 12) };
+  }
+  const fields = ['count', 'sum', 'mean', 'min', 'max'];
+  const numbers = fields.filter((key) => Number.isFinite(output?.[key]));
+  return numbers.length ? { output: Object.fromEntries(numbers.map((key) => [key, output[key]])) } : {};
 }
 
 function toolEvidence(action, evidence, tool, attempted) {
@@ -124,6 +143,7 @@ function toolEvidence(action, evidence, tool, attempted) {
     ...requestOf(evidence, tool), ...toolLinks(evidence, tool),
     ...(action === 'library' && { book_id: tool.book_id, page: tool.page, pages: evidence?.pages, title: text(evidence?.title, 80) }),
     ...(tool?.resource_id && { resource_id: tool.resource_id }),
+    ...(action === 'compute' && numericOutput(evidence)),
   };
 }
 
@@ -154,6 +174,14 @@ function selectionOf({ directed, reply_to, tool }) {
   return 'resident';
 }
 
+function noteOf(row, result) {
+  const saved = result?.discovery;
+  if (saved?.action !== 'note' || saved.status !== 'ok' || saved.work_id !== row.id) return null;
+  const work = saved.work ?? row.decision.tool;
+  if (!work?.text?.trim()) return null;
+  return { id: row.id, title: text(work.title, 120), text: text(work.text, 360) };
+}
+
 function actionOf(person, prepared, row, session, staging) {
   const { decision } = row;
   const commit = person.commits.get(row.action_id);
@@ -167,7 +195,7 @@ function actionOf(person, prepared, row, session, staging) {
     title: titleOf(decision.source),
     intent: text(decision.intent), reason: text(decision.reason), directed: Boolean(decision.directed), offered: choices(decision),
     exposure, topics: (exposure?.topics ?? []).map((id) => TOPICS.get(id)).filter(Boolean),
-    selection: selectionOf(decision), discovery: savedTool(person, row, result, staging),
+    selection: selectionOf(decision), discovery: savedTool(person, row, result, staging), note: noteOf(row, result),
     model: text(environment.model, 80) || null, client: text(environment.client, 80) || null,
     outcome: outcomeOf(result), reply_to: row.reply_to ?? null, ...resultEvidence(result, row.receipt), ...progressOf(result, decision),
   };
@@ -294,7 +322,7 @@ async function readRechecks(store, people, session) {
     const page = groups.slice(start, start + 25);
     const lists = await store.readAll(page.map(({ id, proofs }) => ({
       table: 'life_actions', where: { resident_id: id, action_id: { in: proofs.map(({ data }) => data.action_id) } },
-      columns: ['id', 'action_id', 'seq', 'author', 'decision', 'committed_at', 'result'],
+      columns: ['id', 'action_id', 'seq', 'author', 'decision', 'committed_at', 'result', 'receipt'],
     })));
     page.forEach(({ person, proofs }, index) => {
       const rows = new Map(lists[index].map((row) => [row.action_id, row]));
@@ -302,29 +330,47 @@ async function readRechecks(store, people, session) {
         const row = rows.get(action_id);
         const result = kind === 'life_committed' && row && resultAt(row, person.commits.get(action_id), session);
         const check_seq = person.attempts.get(action_id)?.seq ?? null;
-        return { action_id: text(action_id, 80), at, seq, check_seq, outcome: outcomeOf(result), from: row?.decision.origin?.exploration ?? null };
+        return { action_id: text(action_id, 80), at, seq, check_seq, outcome: outcomeOf(result), from: row?.decision.origin?.exploration ?? null,
+          step: row ? (row.seq + 1) / 2 : null, lesson: lessonOf(result, row?.receipt) };
       });
     });
   }
 }
 
-async function lessonStates(store, people, session) {
+async function lessonReviews(store, people, session) {
   const authors = [];
-  const waiting = new Set();
+  const owners = new Map();
   for (const [id, person] of people) {
-    const own = person.actions.filter(({ lesson }) => lesson?.status === 'pending');
+    const own = [...person.actions, ...person.rechecks].filter(({ lesson }) => lesson);
     if (own.length) authors.push(id);
-    for (const { lesson } of own) waiting.add(lesson.id);
+    for (const { lesson } of own) owners.set(lesson.id, id);
   }
-  const statuses = new Map();
-  if (waiting.size) {
+  const reviews = new Map();
+  if (owners.size) {
     const where = { about: { in: authors }, kind: { in: REVIEWS } };
     for await (const event of events(store, session, where)) {
-      const { kind, data: { lesson_id } } = event;
-      if (waiting.has(lesson_id)) statuses.set(lesson_id, kind === 'lesson_approved' ? 'approved' : 'rejected');
+      const { kind, seq, at, data: { lesson_id, resident_id, memory_version } } = event;
+      if (owners.get(lesson_id) !== resident_id) continue;
+      reviews.set(lesson_id, { status: kind === 'lesson_approved' ? 'approved' : 'rejected',
+        review_seq: seq, reviewed_at: at, version_id: memory_version ?? null });
     }
   }
-  return statuses;
+  return reviews;
+}
+
+async function showLessonText(store, people) {
+  const shown = people.flatMap(({ id, actions, rechecks }) => [...actions, ...rechecks].filter(({ lesson }) => lesson).map((action) => ({ id, action })));
+  const lessons = await rowsById(store, 'lessons', shown.map(({ action }) => action.lesson.id), ['id', 'resident_id', 'source', 'text', 'version_id', 'final_text']);
+  for (const { id, action } of shown) {
+    const row = lessons.get(action.lesson.id);
+    if (row?.resident_id !== id || row.source?.via !== 'life' || row.source.step !== action.step) continue;
+    const lesson = action.lesson;
+    // The original words are immutable. The latest approval text is safe only
+    // when the approval that wrote it is in this report's activity window.
+    const written = lesson.status === 'approved' && lesson.version_id && row.version_id === lesson.version_id;
+    lesson.text = text(row.text, 360);
+    lesson.memory_text = written ? text(row.final_text, 360) : null;
+  }
 }
 
 function wakeTime(person) {
@@ -344,8 +390,31 @@ function stateOf(person, session, wake_at) {
   return 'not_reached';
 }
 
-const priority = { pending: 3, failed: 2, unverified: 2, confirmed: 0 };
-const weight = (action) => Math.max(priority[action.outcome], Number(action.lesson?.status === 'pending'));
+const priority = { pending: 4, failed: 2, unverified: 2, confirmed: 0 };
+
+function highlightedActions(actions, limit) {
+  // Keep one of each kind even when a long visit produces many more of the other.
+  const latestLesson = actions.findLast((item) => item.lesson);
+  const latestNote = actions.findLast((item) => item.note);
+  const weight = (item) => item === latestLesson || item === latestNote ? 5
+    : Math.max(priority[item.outcome], item.lesson || item.note ? 3 : 0);
+  return actions.toSorted((a, b) => weight(b) - weight(a) || b.seq - a.seq)
+    .slice(0, limit).sort((a, b) => a.prepared_seq - b.prepared_seq);
+}
+
+function residentOutcomes({ actions, rechecks }, reviews) {
+  const outcomes = { readings: 0, notes: 0, lessons: { ...LESSONS } };
+  for (const action of actions) {
+    if (action.outcome === 'confirmed' && (action.kind === 'read' || ['library', 'open'].includes(action.discovery?.action))) outcomes.readings += 1;
+    if (action.note) outcomes.notes += 1;
+  }
+  for (const { lesson } of [...actions, ...rechecks]) {
+    if (!lesson) continue;
+    Object.assign(lesson, reviews.get(lesson.id));
+    outcomes.lessons[lesson.status] += 1;
+  }
+  return outcomes;
+}
 
 function capabilitiesOf(session) {
   const fixed = session.fixed ?? session.web_limit > 0;
@@ -412,9 +481,9 @@ function usageOfPerson(report, person) {
   }
 }
 
-function summary(people, names, statuses, session) {
+function summary(people, names, reviews, session) {
   const report = { ...OUTCOMES, review: 0, claimed: 0, participated: 0, model_usage: null, omitted: 0, people: [],
-    usage: { ...NO_USAGE }, capabilities: capabilitiesOf(session) };
+    usage: { ...NO_USAGE }, capabilities: capabilitiesOf(session), reading_hint: text(session.reading_hint) };
   const participantCount = [...people.values()].filter(({ actions }) => actions.length > 0).length;
   const limit = Math.min(PER_PERSON, Math.floor(TOTAL_DETAILS / Math.max(1, participantCount)));
   for (const [id, person] of people) {
@@ -423,20 +492,18 @@ function summary(people, names, statuses, session) {
     for (const [category, count] of Object.entries(counts)) report[category] += count;
     report.claimed += Number(Boolean(claim));
     report.participated += Number(actions.length > 0 || rechecks.length > 0);
-    for (const entry of actions) {
-      const status = statuses.get(entry.lesson?.id);
-      if (status) entry.lesson = { ...entry.lesson, status };
-      if (entry.lesson?.status === 'pending') report.review += 1;
-    }
+    const outcomes = residentOutcomes(person, reviews);
+    report.review += outcomes.lessons.pending;
     const omitted = Math.max(0, actions.length - limit);
     report.omitted += omitted;
-    const details = actions.sort((a, b) => weight(b) - weight(a) || b.seq - a.seq).slice(0, limit).sort((a, b) => a.prepared_seq - b.prepared_seq);
+    const details = highlightedActions(actions, limit);
     const revisits = [...repeats.values()].filter(({ count }) => count > 1).sort((a, b) => b.count - a.count || b.seq - a.seq).slice(0, 6)
       .map(({ key: _, ...evidence }) => evidence);
     const wake_at = wakeTime(person);
     report.people.push({ id, name: initial?.name ?? names.get(id)?.name ?? '', state: stateOf(person, session, wake_at),
       initial_state: initial?.status ?? null, last_claim_at: claim?.at ?? null, wake_at,
-      question, web_question, goal, actions: details, rechecks, rechecks_omitted, revisits, omitted, counts });
+      instruction: text(session.instructions[id], 1000), outcomes, question, web_question, goal,
+      actions: details, rechecks, rechecks_omitted, revisits, omitted, counts });
   }
   return report;
 }
@@ -444,7 +511,8 @@ function summary(people, names, statuses, session) {
 export async function explorationReport({ store, now }, session) {
   const saved = session.initial_people ? session : (await store.get('settings', { key: `explore:${session.id}` }))?.value ?? session;
   const at = saved.ended_at ?? [saved.ends_at, session.server_now ?? isoTime(now())].filter(Boolean).sort()[0];
-  const window = { ...saved, at };
+  const instructions = session.instructions ?? await instructionsFor(store, saved);
+  const window = { ...saved, at, instructions };
   const initial = new Map((saved.initial_people ?? []).map((person) => [person.resident_id, person]));
   const people = freshPeople(saved.resident_ids, initial);
   for await (const event of events(store, window, { author: session.id, kind: { in: ACTIVITY } })) {
@@ -455,6 +523,8 @@ export async function explorationReport({ store, now }, session) {
     rowsById(store, 'residents', saved.resident_ids.filter((id) => !initial.get(id)?.name), ['id', 'name']),
     readActions(store, people, window), readRechecks(store, people, window),
   ]);
-  const [statuses] = await Promise.all([lessonStates(store, people, window), readEarlier(store, people, window)]);
-  return summary(people, names, statuses, window);
+  const [reviews] = await Promise.all([lessonReviews(store, people, window), readEarlier(store, people, window)]);
+  const report = summary(people, names, reviews, window);
+  await showLessonText(store, report.people);
+  return report;
 }

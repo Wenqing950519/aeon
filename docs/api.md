@@ -81,6 +81,7 @@
   "sessions": [
     {
       "id": "timed_gi5ap43ogp",
+      "instruction_count": 0,
       "time_first": false,
       "funded": 9,
       "resident_ids": [
@@ -150,7 +151,7 @@
 
 ### POST /api/explorations
 
-選居民及分鐘數。`time_first: true` 時共用本場步數，不動用日常餘額，`step_limit` 預設 1,000，不能同時填 `grant`。舊連線建立方式預設總計 100 步，加給為零。可另設同時人數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。`search_scope` 省略時只查維基百科（`wiki`），`web` 允許跨網站搜尋。`reading_hint` 是本場閱讀方向，選填，最多 240 字。首次成功領取才計時。代碼僅回傳一次。
+選居民及分鐘數。`time_first: true` 時共用本場步數，不動用日常餘額，`step_limit` 預設 1,000，不能同時填 `grant`。舊連線建立方式預設總計 100 步，加給為零。可另設同時人數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。`search_scope` 省略時只查維基百科（`wiki`），`web` 允許跨網站搜尋。`instructions` 可以用居民編號對應本場指示，每位最多 1,000 字，空白自主。不可同時填舊版 `reading_hint`。完整指示只在管理員建立及場次詳情回傳，居民領取後由 `discovery.instruction` 取得本人的指示。首次成功領取才計時。代碼僅回傳一次。
 
 請求：
 
@@ -178,6 +179,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "instruction_count": 0,
     "time_first": false,
     "funded": 9,
     "resident_ids": [
@@ -239,7 +241,8 @@
     "paused": false,
     "participant_count": 0,
     "server_now": "2026-12-26T08:00:00.000Z",
-    "remaining_seconds": 14400
+    "remaining_seconds": 14400,
+    "instructions": {}
   },
   "code": "<已隱去>"
 }
@@ -255,6 +258,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "instruction_count": 0,
     "time_first": false,
     "funded": 9,
     "resident_ids": [
@@ -316,7 +320,8 @@
     "paused": false,
     "participant_count": 0,
     "server_now": "2026-12-26T08:00:00.000Z",
-    "remaining_seconds": 0
+    "remaining_seconds": 0,
+    "instructions": {}
   },
   "report": {
     "confirmed": 0,
@@ -336,6 +341,16 @@
         "initial_state": "unconfirmed",
         "last_claim_at": null,
         "wake_at": null,
+        "instruction": "",
+        "outcomes": {
+          "readings": 0,
+          "notes": 0,
+          "lessons": {
+            "approved": 0,
+            "pending": 0,
+            "rejected": 0
+          }
+        },
         "question": "",
         "web_question": "",
         "goal": "",
@@ -390,7 +405,8 @@
         "connected": false,
         "used": 0
       }
-    }
+    },
+    "reading_hint": "同一本書有幾種譯本？"
   }
 }
 ```
@@ -411,6 +427,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "instruction_count": 0,
     "time_first": false,
     "funded": 9,
     "resident_ids": [
@@ -494,6 +511,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "instruction_count": 0,
     "time_first": false,
     "funded": 9,
     "resident_ids": [
@@ -576,6 +594,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "instruction_count": 0,
     "time_first": false,
     "funded": 9,
     "resident_ids": [

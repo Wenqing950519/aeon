@@ -1,4 +1,5 @@
 import { controlExploration, createExploration, listExplorations, renewExploration, sessionFor } from '../core/exploration.mjs';
+import { instructionsFor } from '../core/exploration-instructions.mjs';
 import { explorationReport } from '../core/exploration-report.mjs';
 import { AeonError, mustFind } from '../core/errors.mjs';
 import { nameResidents } from '../core/resident-lists.mjs';
@@ -10,6 +11,7 @@ const selection = (request) => request.headers.get(header) ?? 'daily';
 
 async function detail({ ctx, params: [id] }) {
   const session = mustFind(await sessionFor(ctx, id), 'key');
+  session.instructions = await instructionsFor(ctx.store, session);
   return { session, report: await explorationReport(ctx, session) };
 }
 

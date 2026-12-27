@@ -32,7 +32,7 @@ async function configure(ctx, buttonNode, previous) {
     if (!life.residents.length) throw new Error('還沒有可選的居民，請先加入居民。');
     const batches = new Map(era.members.map(({ id, batch }) => [id, batch]));
     const residents = life.residents.map((r) => ({ ...r, batch: batches.get(r.resident_id) }));
-    const defaults = previous ?? { ...settings, search: false, reading_hint: '' };
+    const defaults = previous ?? { ...settings, search: false, instructions: {} };
     explorationForm(ctx, { ...life, residents }, defaults, (made) => showSession(ctx, made.session.id, made));
   });
 }

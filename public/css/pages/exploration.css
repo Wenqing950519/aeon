@@ -4,7 +4,12 @@
 .explore .row, .explore .row-wide, .explore .copy { flex-wrap: wrap; }
 .explore .copy pre { flex: 1 1 100%; max-height: 92px; }
 .explore .life-selection .pick { max-height: 24dvh; }
+.explore .life-selection .pick:has(textarea:not([hidden])) { max-height: min(36dvh, 250px); }
 .explore summary { cursor: pointer; }
+.explore-residents > summary { padding: var(--s2) var(--s3); border: 1px solid var(--line-2); border-radius: var(--radius-s); font-weight: 600; }
+.explore-residents > .stack { padding-block-start: var(--s2); }
+.explore-resident { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2); }
+.explore-resident > textarea { grid-column: 1 / -1; }
 .explore-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--s3); }
 .explore-preview { gap: var(--s1); padding: var(--s3); background: var(--sunk); border-radius: var(--radius-s); }
 .explore-person { padding-block: var(--s3); border-top: 1px solid var(--line); }
