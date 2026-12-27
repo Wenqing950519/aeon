@@ -11,7 +11,7 @@ const TEXT = {
   role: '角色', rolePlaceholder: '例如：學徒',
   values: '在意什麼', valuesPlaceholder: '例如：學習、感謝',
   boundaries: '底線', boundariesPlaceholder: '例如：不懂就問，不裝懂',
-  auto: '心得自動通過', autoHelp: '打開後，心得直接進記憶。看起來可疑的，永遠等你審核。',
+  auto: '心得自動通過', autoHelp: '打開後，符合條件的心得可自動寫進記憶。來自即時網頁、社群回覆，或內容可疑的心得，仍要由你審核。',
 };
 
 const toBody = ({ name, persona = '', role = '', values = '', boundaries = '', auto_approve: automatic }) => ({ name, persona, core: { role, values, boundaries }, auto_approve: automatic });

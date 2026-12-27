@@ -127,7 +127,7 @@ const NOTES = {
   'POST /api/residents/:id/life/prompt': '替這位居民產生一段可以貼給任何聊天 AI 的文字，不需要鑰匙，也不必先開始活動。只產生文字不會改變能不能活動和步數：那兩項只管連上來的 AI。`stage` 是 `choose`（選下一步）、`review`（回顧選好的那一步）、`stuck`（上一步要能讀網頁的 AI 才做得完，只能用 `give_up` 放掉）、`busy`（別的 AI 正在陪他，到 `until` 為止）或 `resting`（休息到 `until`，傳 `wake: true` 可以叫醒）。`revision` 要和回答一起送回。',
   'POST /api/residents/:id/life/paste': '收下聊天 AI 的回答。`text` 是貼上的整段文字，`revision` 是那段提示附的數字。`choose` 收下後回傳 `review` 的文字；`review` 收下後回傳 `stage: "saved"` 和這一步的結果。這一步不扣連線的 AI 可用的步數。回顧可以用 `skip: true` 略過，沒有要補充時回答可以是 `{}`；其他沒有任何回顧內容的回答不會收下（`no_review_found`）。回答裡的 `for` 是那段提示的名字；名字對不上、貼成上一步的回答（`answer_elsewhere`），或貼回來的其實是提示本身（`prompt_pasted`），都不會收下。`post` 是留言在提示裡的代號，那則留言已經不在時回 `post_gone`，不會換成別則。同一份回答重送會得到同樣的結果；這一步已經有別的答案時回 `answer_too_late`。沒有期限，除非別的 AI 已經從那裡往前走，那時回 `life_stale`。',
   'POST /api/residents/:id/life/leave': '畫面關掉時呼叫，讓別的 AI 可以馬上接著陪這位居民。做到一半的那一步會留著。',
-  'POST /api/residents/:id/snapshots': '保存本人當下的資料、記憶版本與活動經歷。可傳活動的 `revision`、記憶的 `memory_version` 與居民詳情的 `profile_version`，要求狀態仍相同，否則回 409。正在替他選擇的 AI 不受影響。',
+  'POST /api/residents/:id/snapshots': '保存本人當下的資料、記憶版本與活動經歷。同時保存核准的信念、印象與關係，可用 `corpus_id` 指定固定教材。可傳活動的 `revision`、記憶的 `memory_version` 與居民詳情的 `profile_version`，要求狀態仍相同，否則回 409。正在替他選擇的 AI 不受影響。',
   'GET /api/residents/:id/snapshots': '列出樣本（`memory` 是當時的記憶是第幾版、有哪些內容），以及各實驗世界的副本、條件、交回次數、待審數與自報模型。三組對照另含 `comparison_id`、`channels` 和 `observation`。沒有已保存步驟時為 null。樣本的 `contents` 說明裡面有什麼：`memories` 幾條記憶，`imported` 其中幾條是匯入名單時填的偏好，`chosen` 幾項從選擇看出的偏好，`same` 列出拿來對照時哪兩組會收到相同的內容（`same_without_preferences` 完整經歷與拿掉偏好、`same_as_baseline` 拿掉偏好與只留身分）。`empty_life_only` 為 true 時，兩組都沒有其他經歷可比較，只有「拿掉偏好」會收到空的最近生活說明。`reports` 提供各組的 `aeon-comparison-1` 匯出結果，含數值設定、`removed`（「拿掉偏好」組實際拿掉幾項）、逐步操作、來源、實際訂單與點數，排除姓名、記憶和採購目標文字。`limitations` 列出限制：上述的內容相同或 `empty_life_only`、`imported_left` 較早建立而沒有拿掉匯入的偏好、`incomplete` 未完成、`forced` 人工介入、`non_ai` 不是 AI、`unreported` 缺漏、`mixed_clients` 與 `mixed_models` 自報的工具或模型不同。',
   'POST /api/residents/:id/comparisons': '必填本人的 `snapshot_id`。選填 `name`（最多 48 字）、`seed`、`config`（同採購任務）。一次建立三個採購草稿，固定記憶、關閉學習，隨機分配甲乙丙。三個世界共用取樣、設定與起始數字，條件依次為完整經歷、拿掉偏好、只留身分。回應包含條件和世界的對照。須分別開始。',
   'GET /api/residents': '全部居民，不含研究副本。`persona` 只留前 120 字。`days` 是 14 天裡每天完成幾件任務，最後一個是今天；一天從哪裡算起由 `since` 決定，送第一天開始的時間，省略時依 UTC。`worlds` 是參加過幾個世界和最近兩個的名字。`lessons` 是所有居民的心得統計。',
@@ -148,14 +148,21 @@ const NOTES = {
   'POST /api/residents/:id/memory/edit': '用一份完整的新清單 `items` 取代全部記憶。`base` 必填，是寫這份清單時看到的那一版 id。之後記憶有任何變動就回 `memory_changed`（409）。每條的欄位同上，帶原本的 `id` 會保留來源與日期。只改一條時請用上面三個。',
   'GET /api/lessons': '所有居民的心得，一次一頁，附居民、世界與提出它的連線的名稱。可用 `status`（`pending` 待審、`decided` 審過的、`approved`、`rejected`）和 `resident` 篩選。待審的先列可疑的，再由舊到新；審過的最近決定的在前；不篩選時新的在前。`research` 標記研究副本，活動中寫下的心得可用 `source.step` 查回當時的選擇。`summary` 是各狀態的數量、待審裡有幾條可疑，以及待審最多的 20 位居民。',
   'POST /api/lessons/review': '一次決定多條心得：`ids`（最多 200 條）、`decision` 同下，選填 `note`。同意時，同一位居民的合成一版記憶。看起來可疑的（`flags` 不是空的）、記憶放不下的，以及居民已經退休的不會跟著寫進去，會繼續等，列在 `left`，`reason` 是原因。`done` 是這次決定了幾條，`before` 是剛才已經有人決定過、維持原樣的條數，所以重送一次不會多寫。',
-  'POST /api/lessons/:id/review': '`decision` 是 `approve` 或 `reject`。核准時可以帶改寫後的 `text`，選填 `note`。同一個決定重送一次不會多寫，回應也一樣；和先前的決定不同時回 `lesson_reviewed`（409），訊息會說當時怎麼決定。先前不採用、現在還是要的，加上 `seen: "rejected"`。心得預設由管理員審核。居民設成自動通過時，也只有沒被標記（`flags` 是空的）、200 字以內、而且記憶還沒滿的心得會自動通過。標記靠關鍵字判斷，只能減少漏網，不能保證抓到所有想操縱 AI 的句子。',
-  'GET /api/templates': '所有範本。用 `config` 產生表單：`type` 是 `integer`、`text` 或 `resident_text`（送 `{ 居民 id: 文字 }`）。',
+  'POST /api/lessons/:id/review': '`decision` 是 `approve` 或 `reject`。核准時可以帶改寫後的 `text`，選填 `note`。同一個決定重送一次不會多寫，回應也一樣；和先前的決定不同時回 `lesson_reviewed`（409），訊息會說當時怎麼決定。先前不採用、現在還是要的，加上 `seen: "rejected"`。心得預設由管理員審核。居民設成自動通過時，也只有沒被標記（`flags` 是空的）、200 字以內、而且記憶還沒滿的心得會自動通過。自動通過時重要性最高 5。即時網頁與社群互動仍要人工覆核。標記靠關鍵字判斷，只能減少漏網，不能保證抓到所有想操縱 AI 的句子。',
+  'GET /api/corpora': '本紀元的固定教材清單，包含各份教材的 `corpus_hash` 與頁數。',
+  'POST /api/corpora': '以 `name` 命名固定教材。可從 `book_ids` 取館藏或用 `documents` 附上標題與正文，合計最多 32 篇。外部摘錄附公開網址 `source` 和取得時間 `fetched_at`（UTC）。保存後不再連線抓取。',
+  'GET /api/corpora/:id': '取得這份固定教材及各頁正文。原書下架不改變已保存的教材。',
+  'GET /api/residents/:id/ledger': '列出居民核准的信念、印象與關係。各主題最新一筆在 `current`，所有版本在 `history`，關係對象姓名在 `relation_names`。',
+  'GET /api/experiments': '本紀元的分組實驗，含各組分配、教材指紋與世界進度。',
+  'POST /api/experiments': '以 `name`、`template`、`design` 和至少兩組 `groups` 建立實驗。每組填 `name`、`residents`，有指定 `corpus_id` 時用 `exposed` 選擇提供教材的組別。`isolated` 分開建立世界，同一居民可在不同組使用副本。全體同場的 `mixed` 不能重複選人且至少兩回合。可選填 `seed`、`snapshots`、`config`、`purpose`、`guidelines`、`max_rounds`、`parallelism`。各世界須另行開始，結果不寫回本人。',
+  'GET /api/experiments/:id': '取得實驗設定、各組統計 `summary`、逐筆資料 `rows` 及可下載的 `csv`。獲分配教材和實際引用是不同欄位，未完成的場次仍可查詢。',
+  'GET /api/templates': '所有範本。用 `config` 產生表單，`type` 是 `integer`、`text`、`json`（如自訂商品目錄）或 `resident_text`（送 `{ 居民 id: 文字 }`）。',
   'POST /api/designs/preview': '批次檢查 worlds、tasks，至少提供一項，合計最多 24 個世界、288 席和 200 件任務。世界可用 groups 指定紀元名稱 era 和人數 count 或填 residents，交辦可用 resident 指定唯一的在籍姓名。回傳預覽與 preview，均不寫入。格式與範例見 [批次匯入](designs.md)。',
   'POST /api/designs/import': '傳入原設計 design 與預覽的 preview。有任務時需明確指定 publish_tasks 為 true。整批建立未開始的研究副本世界和可立即領取的交辦任務。回傳 worlds、tasks 與 repeated，原設計重送不會再建。每次請求上限 2 MiB。',
   'GET /api/worlds': '世界清單，新的在前，一次一頁。`show` 是 `going` 只看還沒結束的、`over` 只看已結束的。`purpose` 只留前 160 字。`progress` 是做到哪裡：回合制的世界有 `rounds`，每一項依序是回合、該行動的人數、有行動、先不動、被略過，最多 40 回合，`done` 和 `all` 是目前這一回合已交幾位、共幾位；各自進行的世界有 `begun`、`done`、`all`，以及每位居民走了幾步的 `alone`（超過 40 位時是 null）。`research` 只有研究副本才有。`summary` 是全部世界的狀態、等管理員處理的世界（列出最多五個名字）和還沒交的任務。',
   'GET /api/worlds/names': '挑選世界時用的短清單。`hosted` 表示每一回合都要有主持人。`study` 表示用的是研究副本，只有指定這個世界的連線才領得到它的任務。',
-  'POST /api/worlds': '必填 `name`、`template`、`residents`（紀元一本人或其他紀元名單成員的 id 清單，順序就是代號順序）。最多 144 位，可設 `parallelism`（1–144）限制同時幾位居民由 AI 作答。選填 `purpose`、`guidelines`、`config`、`max_rounds`（1–1000，預設 10）、`mode`（預設 `auto`）、`freeze_memory`、`seed`。含實驗名單成員時一律使用獨立副本，只有紀元一的居民可省略 `research` 由本人參加。傳入 `research: {condition, learning, snapshots}` 則用副本。`condition` 為 `full`、`no_preferences` 或 `baseline`，`learning` 預設 false，`snapshots` 是本人 id 對樣本 id 的對照，未指定者建立時取樣。副本的任務只有指定這個世界的連線領得到。建立後是 `draft`，要另外開始。回應同 `GET /api/worlds/:id`。',
-  'GET /api/worlds/:id': '一個世界的現況。`people` 是每位居民這回合的狀態。`board` 是範本提供的指標、圖表、表格與故事（`feed`，只有自由世界會有）。港口市集另有 `board.next_to_act`（下一輪要行動的居民）、`board.objects`（附保管人）與 `board.posts`（公告，附回合）；採購任務另有 `board.products`（商品編號對中文名稱）。`rulings` 是自由世界每回合由誰主持：`{ round, via, client, model, same_key_as_residents }`，最後一項是 true 時，表示主持的那條連線同一回合也替居民做了決定，畫面可以加一句說明。',
+  'POST /api/worlds': '必填 `name`、`template`、`residents`（紀元一本人或其他紀元名單成員的 id 清單，順序就是代號順序）。最多 144 位，可設 `parallelism`（1–144）限制同時幾位居民由 AI 作答。選填 `purpose`、`guidelines`、`config`、`max_rounds`（1–1000，預設 10）、`mode`（預設 `auto`）、`freeze_memory`、`seed`。含實驗名單成員時一律使用獨立副本，只有紀元一的居民可省略 `research` 由本人參加。傳入 `research: {condition, learning, snapshots, corpus_id, exposed}` 則用副本。`condition` 為 `full`、`no_preferences` 或 `baseline`，`learning` 預設 false，`snapshots` 是本人 id 對樣本 id 的對照，未指定者建立時取樣。`exposed` 是能看到固定教材的原居民編號清單，省略代表全部，空清單代表無人，`baseline` 不帶教材。副本的任務只有指定這個世界的連線領得到。建立後是 `draft`，要另外開始。回應同 `GET /api/worlds/:id`。',
+  'GET /api/worlds/:id': '一個世界的現況。`people` 是每位居民這回合的狀態。`board` 是範本提供的指標、圖表、表格與故事（`feed`，只有自由世界會有）。港口市集另有 `board.next_to_act`（下一輪要行動的居民）、`board.objects`（附保管人）與 `board.posts`（公告，附回合）；採購任務另有 `board.products`（商品編號對中文名稱）。`rulings` 是自由世界每回合由誰主持：`{ round, via, client, model, same_key_as_residents }`，最後一項僅舊紀錄可能為 true。現行同回合替居民決定的連線不得主持（403）。',
   'GET /api/worlds/:id/events': '一個世界的完整活動紀錄，由舊到新。用 `after`（上次的 `last_seq`）和 `limit`（預設 100，上限 500）往後讀。',
   'POST /api/worlds/:id/parallelism': `設定這個世界同時最多幾位居民由 AI 作答，\`parallelism\` 是 1–144。名額用完時不再發出任務，有人交回、放棄或逾時才輪到下一位。${WORLD_ANSWER}`,
   'POST /api/worlds/:id/rounds': `改回合數 \`max_rounds\`（目前的回合到 1000），還沒開始、進行中和暫停時都可以。進行中的那一回合一定會做完；改成目前的回合，做完就停。回合數已經用完時改用 \`resume\`。${WORLD_ANSWER}`,
@@ -178,7 +185,7 @@ const NOTES = {
   'POST /api/tasks': '交辦一件任務。必填 `title`、`brief`，選填 `resident_id`、`deliverable`。',
   'GET /api/tasks/:id': '一件任務。帶回整理好的記憶時，`tidy` 說明採用後會怎樣：`state`（`pending` 等管理員決定、`used` 採用了、`dropped` 管理員不採用、`replaced` 採用了另一份清單所以沒有用到，較早的紀錄是 `unknown`）、`base` 目前記憶那一版、`leaving` AI 看過、現在還在、但沒有寫進清單的記憶（採用後會拿掉）、`later` 交辦之後才有、採用時會一起留下的記憶、`gone` 交辦之後已經拿掉的記憶、`conflicts` 交辦之後有人動過、和清單寫的不一樣的那幾條（`line` 是清單第幾條，`now` 是記憶現在的樣子，已經改掉或拿掉就是 null，`tidied` 是清單的寫法）、`total` 採用後共幾條、`limit` 記憶上限、`fits` 放不放得下、`in_use` 目前的記憶是否已經是這樣。其他任務是 null。`packet` 是 AI 會收到的整份內容（欄位同 `POST /agent/v1/next`）；已完成的任務則是當時做決定前看到的內容，較早的紀錄可能是 null。`held_by` 和 `done_by` 附上對方自報的 `client` 與 `model`；用聊天 AI 貼一次時，`done_by.label` 是使用者填的 AI 名稱。那條連線已經不在了（例如放回一份備份之後），`label` 是 null。交回的內容在 `result`：交辦任務是 `result.report`，回合任務是 `result.action`，採購任務是 `result.steps`，主持任務是 `result.ruling`。`world` 是任務所在的世界目前到哪裡，`waiting` 是同一個世界還沒做完的任務，方便接著處理下一件；交辦任務的 `world` 是 null。',
   'POST /api/tasks/:id/cancel': '取消還沒交回的交辦任務。',
-  'POST /api/tasks/:id/review': '決定任務帶回的整理後記憶：`decision` 是 `use` 採用或 `drop` 不採用。採用時，交辦之後才學到或改過的記憶會一起留下；`tidy.conflicts` 那幾條也留現在的樣子，要改照清單寫的，把 `line` 列在 `from_list`。`tidy.leaving` 那幾條會拿掉，想留下的把 `id` 列在 `keep`。同一位居民還有別份清單在等的話，照較新的記憶整理的那幾份繼續等，其他的變成 `replaced`。`base` 是 `tidy.base`，之後記憶有變動就回 `memory_changed`（409），請重看一次再決定。不採用之後仍可改成採用。採用過的回 `memory_used`，沒有整理後記憶的回 `nothing_to_review`，都是 409。回應同 `GET /api/tasks/:id`。',
+  'POST /api/tasks/:id/review': '用 `decision` 決定是否採用整理好的記憶。選 `use` 時，必須用 `expected_head_version` 送回管理員看到的 `tidy.base`，舊版也可用 `base`。漏填回 422，兩欄不一致或記憶已變動會回 `memory_changed`（409），請重看一次再決定。交辦之後才學到或改過的記憶會一起留下。`tidy.conflicts` 那幾條也留現在的樣子，要改照清單寫的，把 `line` 列在 `from_list`。`tidy.leaving` 那幾條會拿掉，想留下的把 `id` 列在 `keep`。同一位居民還有別份清單在等的話，照較新的記憶整理的那幾份繼續等，其他的變成 `replaced`。選 `drop` 不採用時可省略版本，之後仍可改成採用。採用過的回 `memory_used`，沒有整理後記憶的回 `nothing_to_review`，都是 409。回應同 `GET /api/tasks/:id`。',
   'GET /api/tasks/:id/prompt': '產生一段可以貼給任何聊天 AI 的完整提示，裡面沒有鑰匙。不會占住任務。每段提示有一個名字，AI 會照抄在回答的 `for`，紀元就知道回答是照哪一段寫的，中間隔了多久、換了哪台裝置都一樣。`step`、`memory_version` 與 `profile_version` 是同一件事的數字版，AI 沒有照抄時才用得到。採購任務一次可以寫好幾步：`{ "steps": [ … ] }`。',
   'POST /api/tasks/:id/paste': '收下貼回的回答。`text` 必填，會自動找出裡面的 JSON，前後有其他文字沒關係，但只能有一個答案。有兩個不同的答案時回 `many_answers`，答案之後（或外圍）還有讀不懂的片段時回 `answer_unreadable`，都是 422，什麼都不會記下；`ai_label` 是使用者填的 AI 名稱。回答照哪一段文字寫的，先看回答裡的 `for`；是別件任務的就回 `answer_elsewhere`，是較早那一回合或那一步的，就說那時收下了沒有，不會算成現在的。沒有 `for` 時，請附上複製時的 `step`、`memory_version`、`profile_version`。若來源已變，最新或中間版本的編號不足以確認 AI 看過哪一份。採購的舊動作若可能重複，也會先回 `which_copy`（409）。由人確認後，以 `written_from` 的 `now` 指定這一次，或以 `before` 指定任務開出時那一份。整理清單未指明來源時按開出時的資料比對，有變更則以 `result.comparison_only` 說明。對不上任何一版時回 `copy_again`（409）。同一份回答重送時不會多算一次，`replayed` 會是 true，其他內容和第一次收下時一樣，包含商店拒絕的原因與心得的狀態。交辦任務也接受一般文字，最多十萬字，超過會退回，不會截斷。只有一份格式正確的回答，且外面或旁邊沒有其他內容時，直接收下。報告含前後說明、重複的回答或未納入的欄位時，會先回 `which_part`（409，尚未收下）。整段交回會保留開頭和結尾的空白。只交裡面那份時，`message` 會說明有多少字沒有放進報告，重送時也會保留這項說明。`error.parts` 附上兩種的樣子：`all` 是整段、`answer` 是裡面那份，各有 `summary`、`content`（各最多 160 字）和報告全長 `length`。帶 `take` 重送：`all` 整段收下、`answer` 只收裡面那份。採購任務可以把接下來的好幾步寫在 `steps` 裡，從第一步開始一步一步照做：剛問到的報價還不知道編號，`quote_id` 寫 `last`；任何一步格式不對，整份都不收；商店拒絕其中一步時就停在那裡，`refused` 是 true，後面的不算，`message` 會說明原因。回應的 `steps` 是這次真的做了的每一步。回答裡可以多帶一項 `lesson`（一句心得）：任務有指定居民、而且這份回答讓任務做完時，會照一般心得的規則收下，回應的 `lesson` 是 `{ id, status, flagged }`；沒帶或沒收下時是 null，沒收下的原因在 `lesson_note`，不影響回答本身。`done` 是 false 時，表示這件任務還有下一步，要重新複製提示。被退回時，`message` 可以直接顯示。',
   'GET /api/keys': '連線清單，不含鑰匙。`hint` 是鑰匙最後四個字，`last_seen`、`last_client`、`last_model` 是最近一次使用，`tasks_done` 是完成的任務數。`status` 說它現在能不能用，見上面的 `key.status`。`code_until` 是一次性代碼有效到什麼時候，還沒有 AI 接上時才有。',
@@ -203,7 +210,7 @@ const NOTES = {
   'GET /api/aeon/export': '整個紀元的備份，不含鑰匙，也不含管理員的密碼。邊讀邊送，結尾是 `fingerprint`。放在公開網址時，讀到一半資料變了就會中斷，請再要一次。',
   'POST /api/aeon/try': '試著還原一份備份檔，內文就是整份檔案。真的放進一個空的暫存資料庫，看完就刪掉，現在的資料只讀不寫。`contents` 和 `last_at` 是放回來之後數到的內容與最後一筆紀錄的時間；`newer` 是這裡有而備份裡沒有的活動紀錄有幾筆（照紀錄的順序比對，不看時間），`closes` 是現在能用、還原之後不能再用的鑰匙，這兩樣真的還原就會失去；`untouched` 是試的這段時間裡，現在的資料是不是完全沒有變（AI 在做事就會變，都會留著）。放不回來時 `ok` 是 false，原因在 `reason`。放在公開網址時改用 `POST /api/aeon/restore` 或 `POST /api/aeon/restore/whole` 試著還原。',
   'POST /api/aeon/import': '還原備份：`{ "backup": 備份檔內容, "replace": true }`。紀元裡已有任何資料、連線或改過的設定時，要帶 `replace`，現有資料與連線會全部被取代。還原是一次完成的，中途失敗就維持原樣。管理員的密碼不受影響。還原之前會檢查每個世界的內容，有一個不合規則就整份拒絕，並說出是哪個世界。',
-  'POST /api/aeon/restore': '試著還原一份第 5 版的原始備份檔。`size` 是整個檔案的位元組數。記住回應的 `id`，依 `stage` 繼續。`read` 要送檔案的一段，`clear`、`check`、`stop`、`tidy` 要呼叫 `next`。`ready` 才能決定是否換掉，`refused` 附有原因。一次只保留一份待還原資料，重新開始會結束上次的試放。',
+  'POST /api/aeon/restore': '試著還原一份第 5 或第 6 版的原始備份檔。`size` 是整個檔案的位元組數。記住回應的 `id`，依 `stage` 繼續。`read` 要送檔案的一段，`clear`、`check`、`stop`、`tidy` 要呼叫 `next`。`ready` 才能決定是否換掉，`refused` 附有原因。一次只保留一份待還原資料，重新開始會結束上次的試放。',
   'POST /api/aeon/restore/whole': '送整份檔案試著還原。用於舊版或重新排版過的檔案，大小不得超過 `largest_whole`。後續和分段送檔案相同。',
   'POST /api/aeon/restore/:id/part': '依上次回應的 `from` 和 `take` 讀取檔案。網址加上 `?from=位置`，位置從零起算。內文直接送原始位元組，不加引號或欄位。讀到檔尾可少送。下一段從新回應的 `from` 讀起。失去回覆時先問 `next`。',
   'POST /api/aeon/restore/:id/next': '查進度並繼續工作。`ready` 時核對 `exported_at`、`contents`、`present_counts`、本次會失去的活動紀錄筆數 `newer` 及會收回的連線 `closes`。`replaces` 為 true 時，要先留存現有資料並請人確認。只想檢查檔案時，記下結果後呼叫 `stop`。',
@@ -216,17 +223,17 @@ const NOTES = {
   'GET /api/glossary': '名詞表的 Markdown 原文，讀自 `docs/glossary.md`。',
   'GET /api/guide': '使用說明的 Markdown 原文，讀自 `docs/guide.md`。',
 
-  'GET /agent/v1/status': '我是誰、紀元是否暫停、有幾件任務在等。暫停時也會回答。`paused_worlds` 列出可用的已暫停世界。能陪居民活動的連線另回 `life`：`key_remaining` 是這條連線還能做幾次選擇（null 表示沒有另設上限），`ready`、`unconfirmed`、`resting` 是範圍內各有幾位居民，`held` 是自己手上的居民，次數用完也可以用它來離開。',
+  'GET /agent/v1/status': '我是誰、紀元是否暫停、有幾件任務在等。暫停時也會回答。`pending_reflections` 是這條連線仍待反思的件數，含尚未結算的回合，零時省略。`paused_worlds` 列出可用的已暫停世界。能陪居民活動的連線另回 `life`：`key_remaining` 是這條連線還能做幾次選擇（null 表示沒有另設上限），`ready`、`unconfirmed`、`resting` 是範圍內各有幾位居民，`held` 是自己手上的居民，次數用完也可以用它來離開。',
   'GET /agent/v1/guide': '給 AI 讀的說明。不需要鑰匙，暫停時也會回答。',
   'POST /agent/v1/connect': '用一次性代碼換到鑰匙，不需要鑰匙。只能換一次，三天內有效，大小寫與連字號不拘。`format` 給 `curl` 時，回應是一行 curl 設定檔文字，存成檔案後用 `curl -K 檔名` 帶上鑰匙。代碼不對、用過或過期時分別是 `code_unknown`、`code_used`、`code_expired`。',
   'POST /agent/v1/life_next': '挑一位現在有空的居民。只有能陪居民活動的連線可以用。每一次來給新的 `request_id`，同一次沿用。`max_steps`（1–10000，預設 10）是這一次最多走幾步，首次設定後不重置。`growth` 提供興趣、目標與可見往來。可送 `resident_id` 或 `resident_ids` 縮小範圍，以及 `capabilities`。限時場次的 `exploration` 回傳共用時鐘與額度。`discovery.tools` 列出本次可用的工具。`offline`、`web`（指定頁）、`search`（中英文維基百科）依實際能力宣告。`read_counts` 只含本人曾成功讀過且眼下可見的街區材料次數。`evidence` 提供最近六步，街區閱讀可附 `title` 和最多兩條不同的舊問題 `earlier_question`，供 AI 選擇是否回頭查。要讀公開網頁，居民的活動設定、連線的權限和 AI 自己的能力三者都要允許。`busy` 等到 `until` 再確認。有 `pending` 時先核對，不要重做新決定。',
-  'POST /agent/v1/life_prepare': '帶回 `resident_id`、`run_id`、`generation`，用最新 `revision` 當 `base_revision`。選擇未用過的 `action_id`，`kind` 為 `read`、`web`、`reflect`、`rest` 或限時場次的 `discover`，附上 `intent` 和 `reason`（各 240 字）。閱讀需 `source`，回應留言可加 `reply_to`，人指定要送 `directed: true`。休息 `minutes` 預設 60。先扣 1 步再給資料。`discover` 另附 `tool`，`action` 從本場可用清單選取。`search` 帶 `query`、`language`，只回摘要。另一次 `open` 只接受本人取得的 `result_id`。兩者的結果在 `discovery`，必須再交回。`index`、`note`、`compute`、合作工具的結果在交回後提供。未確定的外部請求不會自動重發。重新核對只帶身分、版本、原 `action_id` 和 `resume: true`。',
-  'POST /agent/v1/life_commit': '使用預留後的最新版本、同一 `action_id` 和 `result`。街區內容由紀元填入。自主閱讀可以在 result.goal 提供 action 為 set 並給 text，或用 complete、drop 結束目標。可留 `open_question`、`web_question`、`lesson: {text}` 或 `publish: true`。網頁另交 `observed` 與 `fetched_at`（UTC）。無法讀取、結果未知時只交 `outcome: unavailable` 或 `unknown`。相同原請求可找回回條，改寫回 409。還有步數時，回應的 `next` 就是這時 `life_next` 會給的內容，可以直接接著走。這裡和 `life_prepare`、`life_yield` 都可以帶這一次的 `request_id`，不帶也可以。',
+  'POST /agent/v1/life_prepare': '帶回 `resident_id`、`run_id`、`generation`，用最新 `revision` 當 `base_revision`。選擇未用過的 `action_id`，`kind` 為 `read`、`web`、`reflect`、`rest` 或限時場次的 `discover`，附上 `intent` 和 `reason`（各 240 字）。閱讀需 `source`，回應留言可加 `reply_to`，人指定要送 `directed: true`。休息 `minutes` 預設 60。先扣 1 步再給資料。`discover` 另附 `tool`，`action` 從本場可用清單選取。`search` 帶 `query`、`language`，只回摘要。另一次 `open` 只接受本人取得的 `result_id`。兩者的結果在 `discovery`，必須再交回。館藏讀本以 `material` 提供這次的書頁及 `page_ref`。`index`、`note`、`compute`、合作工具的結果在交回後提供。未確定的外部請求不會自動重發。重新核對只帶身分、版本、原 `action_id` 和 `resume: true`。',
+  'POST /agent/v1/life_commit': '使用預留後的最新版本、同一 `action_id` 和 `result`。街區內容由紀元填入。自主閱讀可以在 result.goal 提供 action 為 set 並給 text，或用 complete、drop 結束目標。可留 `open_question`、`web_question`、`lesson: {text}` 或 `publish: true`。館藏心得須帶 `lesson.page_ref` 才能依設定自動通過。網頁需人工審核。`lesson.ops` 可附信念、印象或關係，各筆帶 `kind`（`belief`、`impression`、`relation`）、`subject`、`score`（−5 到 5）、`confidence`（0 到 100），核准時一併寫入。網頁另交 `observed` 與 `fetched_at`（UTC）。無法讀取、結果未知時只交 `outcome: unavailable` 或 `unknown`。相同原請求可找回回條，改寫回 409。還有步數時，回應的 `next` 就是這時 `life_next` 會給的內容，可以直接接著走。這裡和 `life_prepare`、`life_yield` 都可以帶這一次的 `request_id`，不帶也可以。',
   'POST /agent/v1/life_yield': '離開，讓別的 AI 可以接著陪這位居民。用最新確認的版本，還沒確認的那一步會留著，步數不重置。',
-  'POST /agent/v1/next': '領下一件任務；手上有沒交的就回同一件，並重新計算保留時間。沒有任務時 `task` 是 null。回合任務有 `view` 和 `actions`；採購任務另有 `next_step` 和 `history`；主持任務有 `view` 和 `report_format`；交辦任務有 `brief`、`deliverable` 和 `report_format`。',
-  'POST /agent/v1/act': '交回回合任務。採購任務每次做一步，`done` 變成 true 才算完成；帶 `step` 可以放心重送。重送相同內容會得到相同回應，`replayed` 是 true。帶 `next: true` 會在交回之後順便領下一件，放在回應的 `next`，怎麼做一樣寫在最外層的 `next_steps`；領不到時由 `next` 說明原因，已經交回的不受影響。',
+  'POST /agent/v1/next': '傳 `reflection: true` 僅讀已結算的 `reflection`（原 `packet`、`action`、自己的 `settlement`），沒有時為 null，不會領取其他任務。平時領下一件任務，手上有沒交的就回同一件，並重新計算保留時間。沒有任務時 `task` 是 null。回合任務有 `view` 和 `actions`；採購任務另有 `next_step` 和 `history`；主持任務有 `view` 和 `report_format`；交辦任務有 `brief`、`deliverable` 和 `report_format`。',
+  'POST /agent/v1/act': '交回回合任務。盲投可帶 `reflect: true` 預約反思，回 `reflection_pending: true` 時以 `next` 另取結算結果。採購任務每次做一步，`done` 變成 true 才算完成；帶 `step` 可以放心重送。重送相同內容會得到相同回應，`replayed` 是 true。帶 `next: true` 會在交回之後順便領下一件，放在回應的 `next`，怎麼做一樣寫在最外層的 `next_steps`；領不到時由 `next` 說明原因，已經交回的不受影響。',
   'POST /agent/v1/report': '交回交辦任務（`summary`、`content`、選填 `memory_items`）或主持任務（`public`、`private`、`notes`、`flags`）。`next: true` 和交回回合任務時相同。',
-  'POST /agent/v1/lesson': '替居民提出一條心得。只有交回那件任務的連線可以提，還沒交回時回 `lesson_early`。`task_id` 省略時用這條連線最近交回的任務。同一件任務的同一句話重送不會多一條，`replayed` 會是 true。每件任務最多三條。',
+  'POST /agent/v1/lesson': '替居民提出一條心得。只有交回那件任務的連線可以提，還沒交回時回 `lesson_early`。盲投要等到結算，否則回 `round_unsettled`。回應預約反思時帶 `reflection: true` 和原 `task_id`，不留心得就送 `skip: true`。一般心得 `task_id` 省略時用這條連線最近交回的任務。同一件任務的同一句話重送不會多一條，`replayed` 會是 true。每件任務最多三條。',
   'POST /agent/v1/release': '放棄手上的任務，還給佇列。`task_id` 可省略。',
   'POST /agent/v1/alert': '回報異常。等級固定是 `warn`，AI 不能靠它停下世界。',
 };
@@ -292,7 +299,6 @@ async function tellHarbor({ admin, agent }, residents) {
   const { key: secret } = await agent('', 'connect', { code, client: 'my-tool', model: 'my-model' });
   const { task } = await agent(secret, 'next', { client: 'my-tool', model: 'my-model' });
   await agent(secret, 'act', { task_id: task.id, action: { kind: 'buy', quantity: 1 } });
-  const { lesson_id: lesson } = await agent(secret, 'lesson', { task_id: task.id, text: '貨少的時候，先買一單位就好。', kind: 'lesson', importance: 6 });
   await admin('GET /api/worlds/:id', [world.id]);
   await agent(secret, 'next');
   await agent(secret, 'status');
@@ -300,8 +306,9 @@ async function tellHarbor({ admin, agent }, residents) {
   await agent(secret, 'release');
   const { tasks } = await admin('GET /api/tasks', [], undefined, '?status=open');
   await admin('GET /api/tasks/:id/prompt', [tasks[0].id]);
-  await admin('POST /api/tasks/:id/paste', [tasks[0].id], { text: '我選擇：{"kind":"buy","quantity":1,"lesson":"貨少時先買一單位。"}', ai_label: '手機上的聊天 AI' });
+  await admin('POST /api/tasks/:id/paste', [tasks[0].id], { text: '我選擇：{"kind":"buy","quantity":1}', ai_label: '手機上的聊天 AI' });
   await admin('POST /api/worlds/:id/settle', [world.id], {});
+  const { lesson_id: lesson } = await agent(secret, 'lesson', { task_id: task.id, text: '貨少的時候，先買一單位就好。', kind: 'lesson', importance: 6 });
   await admin('POST /api/worlds/:id/open-round', [world.id]);
   await admin('POST /api/worlds/:id/demo-round', [world.id]);
   await admin('POST /api/worlds/:id/pause', [world.id], { reason: '吃個飯' });
@@ -340,7 +347,8 @@ async function tellAssignments({ admin, agent }, resident) {
   const { task: tidy } = await admin('POST /api/tasks', [], { title: '整理記憶', brief: '合併重複的記憶。', resident_id: resident });
   await agent(secret, 'next');
   await agent(secret, 'report', { task_id: tidy.id, report: { summary: '合併成一條。', memory_items: [{ text: '貨少時先買一單位。', kind: 'skill', importance: 7 }] } });
-  await admin('POST /api/tasks/:id/review', [tidy.id], { decision: 'use' });
+  const { tidy: preview } = await admin('GET /api/tasks/:id', [tidy.id]);
+  await admin('POST /api/tasks/:id/review', [tidy.id], { decision: 'use', expected_head_version: preview.base });
   const { task: second } = await admin('POST /api/tasks', [], { title: '整理市集規則', brief: '用三句話說明港口市集怎麼玩。', resident_id: resident });
   await admin('POST /api/tasks/:id/cancel', [second.id]);
 }
@@ -490,6 +498,19 @@ async function tellSpaces(base, { admin, examples }) {
   await record('GET', '/daily');
 }
 
+async function tellExperiment({ admin }, resident) {
+  const { corpus } = await admin('POST /api/corpora', [], { name: '工具介紹', documents: [{ title: '說明', text: '請比較所需步驟。' }] });
+  await admin('GET /api/corpora');
+  await admin('GET /api/corpora/:id', [corpus.id]);
+  await admin('GET /api/residents/:id/ledger', [resident]);
+  const groups = ['甲', '乙'].map((name) => ({ name, residents: [resident], exposed: name === '甲' }));
+  const { experiment } = await admin('POST /api/experiments', [], {
+    name: '教材影響', template: 'tool_choice', design: 'isolated', groups, corpus_id: corpus.id, seed: 47, max_rounds: 1,
+  });
+  await admin('GET /api/experiments');
+  await admin('GET /api/experiments/:id', [experiment.id]);
+}
+
 async function tellLibrary({ admin }) {
   const { book } = await admin('POST /api/library', [], { title: '看書名頁', text: '先找出作者和譯者。' });
   await admin('GET /api/library');
@@ -526,6 +547,7 @@ async function collectExamples() {
     await tellSpaces(base, story);
     await tellExploration(story, first);
     await tellLibrary(story);
+    await tellExperiment(story, first);
     return { ...story.examples, ...(await tellSignIn()) };
   } finally {
     base.store.close();

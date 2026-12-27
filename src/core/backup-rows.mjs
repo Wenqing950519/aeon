@@ -3,6 +3,8 @@
 // whole log or a whole life to tell comes later, see backup-check.mjs.
 //
 // next: the second set of tables, see store/twins.mjs. tally: what is counted for the end.
+import { READING_CHECKS, recoverWorks } from './backup-reading.mjs';
+import { RESEARCH_CHECKS, countEntries } from './backup-research.mjs';
 import { Unsound, SAYS, ensure } from './backup-says.mjs';
 import { hashOf, sameValue } from './canonical.mjs';
 import { isCopy, isPerson, isStudy } from './identity.mjs';
@@ -60,7 +62,7 @@ const fits = (column, type, value) => (FITS[type] ?? Number.isSafeInteger)(value
   && (isNothing(value) || !/(?:^|_)at$/.test(column) || !Number.isNaN(Date.parse(value)));
 
 // These came with their own format and never lacked a column.
-const WHOLE = ['lives', 'life_actions', 'origins', 'snapshots', 'research_copies'];
+const WHOLE = ['lives', 'life_actions', 'origins', 'snapshots', 'research_copies', ...Object.keys(READING_CHECKS), ...Object.keys(RESEARCH_CHECKS)];
 const isWholeRow = (types, row) => types.every(([column, type]) => Object.hasOwn(row, column) && (type !== 'BOOL' || typeof row[column] === 'boolean') && (!type.startsWith('INTEGER') || isWhole(row[column])));
 
 function checkColumns(table, rows) {
@@ -109,6 +111,7 @@ async function checkLessons({ rows, next, tally }) {
     ensure(!version || memories.get(version)?.resident_id === id, SAYS.lives);
   }
   tally.lessons += rows.filter(isFromLife).length;
+  countEntries(rows, tally);
 }
 
 async function checkOrigins({ rows, next }) {
@@ -143,9 +146,10 @@ async function checkPointers(next, values, known = new Set()) {
   ensure(wanted.every((id) => found.has(id)), SAYS.given);
 }
 
-async function checkActions({ rows, next }) {
+async function checkActions({ rows, next, tally }) {
   const lives = await rowsBy(next, 'lives', { key: 'resident_id', values: pick(rows, 'resident_id'), columns: ['resident_id'] });
   ensure(rows.every(({ resident_id: id }) => lives.has(id)), SAYS.lives);
+  return recoverWorks(rows, tally).map((row) => next.add('works', row));
 }
 
 async function checkTasks({ rows, next }) {
@@ -167,6 +171,8 @@ async function checkTasks({ rows, next }) {
 }
 
 const CHECKS = {
+  ...READING_CHECKS,
+  ...RESEARCH_CHECKS,
   residents: ({ rows }) => ensure(rows.every(({ id, core }) => isPerson(id) && isObject(core))),
   settings: ({ rows }) => ensure(rows.every(({ key, value }) => !['aeon', 'options', 'rules'].includes(key) || isObject(value))),
   alerts: ({ rows }) => ensure(rows.every(({ detail }) => isObject(detail))),
@@ -236,10 +242,11 @@ export const judged = (next, error, says = SAYS.rows) => (next.failed(error) || 
 // Resolves to what puts these rows into the second set. Throws Unsound when one of them cannot be right.
 export async function takeIn({ table, rows, next, tally }) {
   checkColumns(table, rows);
+  let extra;
   try {
-    await CHECKS[table]?.({ rows, next, tally });
+    extra = await CHECKS[table]?.({ rows, next, tally });
   } catch (error) {
     throw judged(next, error);
   }
-  return table === 'tasks' ? storeTasks(next, rows) : rows.map((row) => next.add(table, row));
+  return table === 'tasks' ? storeTasks(next, rows) : rows.map((row) => next.add(table, row)).concat(extra ?? []);
 }

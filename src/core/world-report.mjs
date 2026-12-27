@@ -22,6 +22,9 @@ const isDecision = ({ kind }) => kind === 'decision' || kind === 'step';
 
 // What came of one decision, where that is not plain from the decision itself.
 const OUTCOMES = {
+  chosen: ({ position, citation_type: kind, citation_method: method }) => [
+    '選了第 ' + position + ' 項', kind && (kind === 'requested' ? '要求引用' : '自願引用'), method === 'source_name' && '理由提及資料名稱',
+  ].filter(Boolean).join('，'),
   unfilled: () => '沒買到',
   filled: ({ fill }) => `買到 ${fill.quantity} 單位，付了 ${fill.paid} 點`,
   conflict: () => '別人先動了，沒有成功',

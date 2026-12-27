@@ -68,7 +68,7 @@ function chooseMemory(ctx, { task, resident, tidy: { base, total, leaving, confl
     ],
     onSubmit: async ({ keep = [], ...values }) => {
       const lines = conflicts.map(({ line }) => line).filter((line) => values[`line-${line}`] === 'list');
-      await ctx.api.post(`/tasks/${task.id}/review`, { decision: 'use', base, from_list: lines, keep });
+      await ctx.api.post(`/tasks/${task.id}/review`, { decision: 'use', expected_head_version: base, from_list: lines, keep });
       await ctx.refresh();
     },
   });
@@ -81,7 +81,7 @@ async function useMemory(ctx, pressed, data) {
     return;
   }
   const agreed = await confirmAction({ title: TEXT.useTitle(resident.name), text: TEXT.useText(tidy.total), action: TEXT.useMemory(resident.name) });
-  if (agreed) await ctx.act(pressed, () => ctx.api.post(`/tasks/${task.id}/review`, { decision: 'use', base: tidy.base }), { done: TEXT.used });
+  if (agreed) await ctx.act(pressed, () => ctx.api.post(`/tasks/${task.id}/review`, { decision: 'use', expected_head_version: tidy.base }), { done: TEXT.used });
 }
 
 const dropMemory = (ctx, pressed, { task }) => ctx.act(pressed, () => ctx.api.post(`/tasks/${task.id}/review`, { decision: 'drop' }), { done: TEXT.dropped });

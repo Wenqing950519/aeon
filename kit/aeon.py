@@ -8,6 +8,8 @@
   python3 aeon.py report "@report.json"      hand back a report or a host ruling
                                              --next with either one takes the following task too
   python3 aeon.py lesson "One plain sentence"
+  python3 aeon.py next --reflection          read a settled result requested with act --reflect
+  python3 aeon.py lesson --task ID --reflection "One observation"   or --skip instead of text
   python3 aeon.py release                    give the task back unfinished
   python3 aeon.py alert "What looks wrong"
   python3 aeon.py guide                      the rules
@@ -204,6 +206,8 @@ def action_body(options):
     body = dict(value) if isinstance(value.get("action"), dict) else {"action": value}
     if options.step is not None:
         body["step"] = options.step
+    if options.reflect:
+        body["reflect"] = True
     return body
 
 
@@ -237,7 +241,15 @@ def report_body(options):
 
 
 def lesson_body(options):
-    return {"text": read_text(options.text), "kind": options.kind, "importance": options.importance}
+    if options.reflection and not options.task:
+        raise ValueError("Pass --task with the id from reflection.packet.task.id.")
+    if options.skip:
+        if not options.reflection or options.text is not None or options.kind or options.importance is not None:
+            raise ValueError("Use --skip only with --reflection and without lesson details.")
+        return {"reflection": True, "skip": True}
+    if options.text is None:
+        raise ValueError("Give one lesson or use --reflection --task ID --skip.")
+    return {"text": read_text(options.text), "kind": options.kind, "importance": options.importance, "reflection": options.reflection or None}
 
 
 def alert_body(options):
@@ -245,7 +257,7 @@ def alert_body(options):
 
 
 BODIES = {
-    "next": lambda options: {},
+    "next": lambda options: {"reflection": True} if options.reflection else {},
     "act": action_body,
     "report": report_body,
     "lesson": lesson_body,
@@ -275,11 +287,18 @@ def send(options, connection, operation, body):
     return call(options.url, connection["key"], operation, {name: value for name, value in {**body, **names}.items() if value is not None})
 
 
-def remember(connection, place):
-    """Put the connection that took something first, and note what it took."""
-    others = [item for item in read_saved() if item["key"] != connection["key"]]
+def remember(connection, place, *, reviewing=False):
+    """An older review needs its own connection without redirecting retries of the last task."""
+    saved = read_saved()
+    if reviewing:
+        for item in saved:
+            if item["key"] == connection["key"]:
+                item["review_of"] = place
+    else:
+        saved = [item for item in saved if item["key"] != connection["key"]]
+        saved.insert(0, {**connection, "took": [*connection.get("took", []), place][-TOOK:]})
     try:
-        save([{**connection, "took": [*connection.get("took", []), place][-TOOK:]}, *others])
+        save(saved)
     except OSError:
         pass  # the task is taken, and that matters more than this note
 
@@ -289,10 +308,11 @@ def take(options, connections, operation, body):
     replies = []
     for connection in connections:
         status, answer = send(options, connection, operation, body)
-        place = answer.get("run_id") or (answer.get("task") or {}).get("id")
+        packet = (answer.get("reflection") or {}).get("packet", answer)
+        place = answer.get("run_id") or (packet.get("task") or {}).get("id")
         if status == 200 and place:
             if not options.key:
-                remember(connection, place)
+                remember(connection, place, reviewing=bool(body.get("reflection")))
             return status, answer
         if operation == "life_next" and (connection.get("exploration_id") or answer.get("exploration")):
             return status, answer  # a later connection is a different authorization
@@ -315,7 +335,7 @@ def go_on(options, connections, connection, answer):
 
 def holder(connections, place):
     """The connection that took this task or visit. Another key would look like somebody reaching for work that is not theirs."""
-    return next((item for item in connections if place and place in item.get("took", [])), connections[0])
+    return next((item for item in connections if place and (place == item.get("review_of") or place in item.get("took", []))), connections[0])
 
 
 def show_status(options, connections):
@@ -402,16 +422,20 @@ def build_parser():
 
     add("connect", "trade a one-time code for a key, which is kept next to this file", task=False).add_argument("code")
     add("status", "who you are and whether work is waiting", task=False)
-    add("next", "take a task", task=False)
+    take_task = add("next", "take a task", task=False)
+    take_task.add_argument("--reflection", action="store_true", help="read a settled result without taking a new task")
     act = add("act", "hand back an action for a turn task")
     act.add_argument("action", help="one JSON object, @file or -")
     act.add_argument("--step", type=int, help="step number, for step-by-step tasks")
+    act.add_argument("--reflect", action="store_true", help="request the result after the round settles")
     report = add("report", "hand back a report or a host ruling")
     report.add_argument("report", help="a JSON object or plain text, @file or -")
     for command in (act, report):
         command.add_argument("--next", action="store_true", help="take the following task in the same go")
     lesson = add("lesson", "suggest one thing the resident should remember")
-    lesson.add_argument("text")
+    lesson.add_argument("text", nargs="?")
+    lesson.add_argument("--reflection", action="store_true", help="answer a settled result with --task and its original task id")
+    lesson.add_argument("--skip", action="store_true", help="close a reflection without a lesson")
     lesson.add_argument("--kind", choices=("lesson", "skill", "fact"))
     lesson.add_argument("--importance", type=int, help="1 to 10")
     add("release", "give the task back unfinished")

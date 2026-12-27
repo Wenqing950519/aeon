@@ -38,7 +38,7 @@ function place(t, { isNew = false } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'aeon-deploy-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const file = (name) => path.join(folder, name);
-  for (const name of ['scripts/deploy.mjs', 'src/store', 'package.json']) cpSync(path.join(project, name), file(name), { recursive: true });
+  for (const name of ['scripts/deploy.mjs', 'scripts/upgrade-spaces.mjs', 'src/store', 'package.json']) cpSync(path.join(project, name), file(name), { recursive: true });
   const id = isNew ? 'REPLACE-WITH-THE-ID-FROM-D1-CREATE' : DATABASE;
   writeFileSync(file('wrangler.jsonc'), `{ "vars": { "AEON_HOST": "aeon.example" }, "d1_databases": [{ "database_id": "${id}" }] }`);
   mkdirSync(file('node_modules/wrangler/bin'), { recursive: true });
@@ -49,7 +49,10 @@ function place(t, { isNew = false } = {}) {
   return {
     read, has: (name) => existsSync(file(name)),
     run(flags, { answers = THERE, pages = {} } = {}) {
-      writeFileSync(file('online.json'), JSON.stringify({ answers, pages: { ...WELL, ...pages } }));
+      const spaceList = ['d1 execute aeon --remote --yes --json --command SELECT id FROM spaces',
+        0, JSON.stringify([{ success: true, results: isNew ? [] : [{ id: 'daily' }] }])];
+      const upgraded = ['d1 execute aeon --remote --yes --json', 0, '[{"success":true,"results":[]}]'];
+      writeFileSync(file('online.json'), JSON.stringify({ answers: [...answers, spaceList, upgraded], pages: { ...WELL, ...pages } }));
       writeFileSync(file('calls.jsonl'), '');
       const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', pathToFileURL(file('network.mjs')).href, 'scripts/deploy.mjs', ...flags], { cwd: folder, encoding: 'utf8' });
       return { status, said: stdout + stderr, calls: read('calls.jsonl').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) };
@@ -63,7 +66,9 @@ test('the first time everything is made in order, and no secret is shown', (t) =
   const aeon = place(t, { isNew: true });
   const { status, said, calls } = aeon.run(['--yes'], { answers: NEVER_THERE });
   assert.equal(status, 0, said);
-  assert.deepEqual(namesOf(calls), ['deployments status', 'd1 create', 'd1 migrations apply', 'secret list', 'secret put AEON_SESSION_KEY', 'secret put AEON_SETUP_CODE', 'deploy', 'd1 execute']);
+  assert.deepEqual(namesOf(calls), ['deployments status', 'd1 create', 'd1 migrations apply', 'd1 execute',
+    'secret list', 'secret put AEON_SESSION_KEY', 'secret put AEON_SETUP_CODE', 'deploy', 'd1 execute', 'd1 execute', 'd1 execute']);
+  assert.match(calls[3].args, /SELECT id FROM spaces/);
   assert.ok(aeon.read('wrangler.jsonc').includes(DATABASE));
   const secrets = calls.filter(({ args }) => args.startsWith('secret put')).map(({ told }) => told);
   assert.ok(secrets.every((secret) => secret.length >= 40) && secrets[0] !== secrets[1]);
@@ -76,8 +81,14 @@ test('an update keeps the secrets, and makes up for what the earlier program wro
   const aeon = place(t);
   const { status, said, calls } = aeon.run(['--yes']);
   assert.equal(status, 0, said);
-  assert.deepEqual(namesOf(calls), ['deployments status', 'd1 migrations apply', 'secret list', 'deploy', 'd1 execute']);
-  assert.match(calls.at(-1).args, /--remote .*review = 'pending'.*AND review IS NULL;.*AND outcome IS NULL;.*UPDATE worlds SET progress/s);
+  assert.deepEqual(namesOf(calls), ['deployments status', 'd1 migrations apply', 'd1 execute', 'd1 execute',
+    'secret list', 'deploy', 'd1 execute', 'd1 execute', 'd1 execute', 'd1 execute']);
+  assert.match(calls[2].args, /SELECT id FROM spaces/);
+  assert.match(calls[3].args, /CREATE TABLE IF NOT EXISTS daily_library_books/);
+  assert.match(calls[6].args, /--remote .*review = 'pending'.*AND review IS NULL;.*AND outcome IS NULL;.*UPDATE worlds SET progress/s);
+  assert.equal(calls[7].args, calls[2].args);
+  assert.match(calls[8].args, /INSERT INTO library_books/);
+  assert.equal(calls[9].args, calls[3].args);
   assert.ok(!aeon.has('.local/deploy/way-back.json'), 'all is well, so the next update starts from this version');
 });
 
@@ -99,7 +110,8 @@ test('a program that could not be put online says that the earlier one is still 
   const { status, said, calls } = place(t).run(['--yes'], { answers: [['deploy ', 0, ''], ['deployments status', ...THERE[0].slice(1)], ['deploy', 1, 'upload failed'], ...THERE] });
   assert.equal(status, 1);
   assert.match(said, /upload failed\n程式沒有換成，線上還是原本那一版/);
-  assert.ok(!namesOf(calls).includes('d1 execute'));
+  assert.equal(namesOf(calls).at(-1), 'deploy');
+  assert.ok(calls.every(({ args }) => !args.includes('UPDATE worlds SET progress')));
 });
 
 test('a new version that does not answer well comes with the way back, also after another bad try', (t) => {

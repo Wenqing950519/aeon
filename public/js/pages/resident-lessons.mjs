@@ -27,6 +27,26 @@ const WARNINGS = {
 };
 const OTHER_WARNING = '這句話需要你多看一眼。';
 
+const RATINGS = {
+  belief: ['信念', '認同'],
+  impression: ['品牌與工具印象', '好感'],
+  relation: ['人際關係', '信任'],
+};
+
+// These scores belong to the original proposal. Only their reason changes if the lesson is rewritten.
+export function lessonChanges({ source: { ops }, relation_name: name, status, resident_status: state }, rewriting = false) {
+  if (!Array.isArray(ops) || !ops.length) return null;
+  const title = status === 'approved' ? '同意時一併更新' : state === 'retired' ? '未採用的評分' : '同意後一併更新';
+  return h('span.stack-tight.prose.small.soft', null,
+    h('span', null, h('strong', null, title), '（評分從 −5 到 +5）'),
+    ops.map(({ kind, subject, score, confidence }) => {
+      const [label, scale] = RATINGS[kind];
+      return h('span', null, label, ' · ', h('bdi', null, kind === 'relation' ? name ?? '未具名居民' : subject),
+        ` · ${scale} ${score > 0 ? '+' : ''}${score}，把握 ${confidence}%`);
+    }),
+    rewriting && h('span', null, '改寫後的句子會成為評分理由，分數不變。'));
+}
+
 // source: from a lesson or a memory, with the name of its world.
 function describeSource(source, worldName) {
   if (source.world_id) return TEXT.round(worldName ?? TEXT.worldGone, source.round);
@@ -34,7 +54,8 @@ function describeSource(source, worldName) {
   if (source.via === 'sample') return '取樣時的記憶';
   if (source.via === 'life') {
     const step = source.step ? `生活第 ${source.step} 步` : '生活經歷';
-    const label = source.verification === 'reported' ? '網頁回報，待查證' : source.title;
+    if (source.verification === 'library_curated') return `${step} · 〈${source.title}〉第 ${source.page} 頁`;
+    const label = ['reported', 'reported_web'].includes(source.verification) ? '網頁回報，待查證' : source.title;
     return label ? `${step} · ${label}` : step;
   }
   return source.task_id ? TEXT.assignment : UNKNOWN;
@@ -64,7 +85,7 @@ const noteField = () => textField({ name: 'note', label: TEXT.note, help: TEXT.n
 
 // The server hears how the lesson looked here, so that a decision made elsewhere meanwhile is not undone by accident.
 async function approve(ctx, lesson, node) {
-  const isSure = !lesson.flags.length || await confirmAction({ title: TEXT.flaggedTitle, text: TEXT.flaggedText, action: TEXT.flaggedAction });
+  const isSure = !lesson.flags.length || await confirmAction({ title: TEXT.flaggedTitle, text: [TEXT.flaggedText, lessonChanges(lesson)], action: TEXT.flaggedAction });
   if (isSure) await ctx.act(node, () => review(ctx, lesson, { decision: 'approve', seen: lesson.status }), { done: TEXT.approved(lesson.resident_name) });
 }
 
@@ -78,7 +99,7 @@ const openReview = (ctx, lesson, decision, options) => openForm({
 
 const rewrite = (ctx, lesson) => openReview(ctx, lesson, 'approve', {
   title: TEXT.rewriteTitle, action: TEXT.rewriteAction, done: TEXT.approved(lesson.resident_name),
-  fields: [textField({ name: 'text', label: TEXT.rewriteField, value: lesson.text, max: 500, lines: 4 }), noteField()],
+  fields: [textField({ name: 'text', label: TEXT.rewriteField, value: lesson.text, max: 500, lines: 4 }), lessonChanges(lesson, true), noteField()],
 });
 
 const reject = (ctx, lesson) => openReview(ctx, lesson, 'reject', {
@@ -104,7 +125,7 @@ const authorLink = ({ resident_id: id, resident_name: name, resident_color: colo
 // withAuthor: for a list that several residents share. isClosed: nothing may enter this memory any more.
 export function lessonCard(ctx, lesson, { withAuthor = false, isClosed = lesson.resident_status === 'retired' } = {}) {
   return h('li.lesson', null,
-    h('div.lesson-main', null, withAuthor && authorLink(lesson), h('p.lesson-text', null, lesson.text), warnings(lesson), metaLine(lesson)),
+    h('div.lesson-main', null, withAuthor && authorLink(lesson), h('p.lesson-text', null, lesson.text), warnings(lesson), lessonChanges(lesson), metaLine(lesson)),
     h('div.lesson-actions', null,
       isClosed && h('p.quiet.small', null, TEXT.retired),
       !isClosed && [button(TEXT.approve, { small: true, onclick: (node) => approve(ctx, lesson, node) }), button(TEXT.rewrite, { small: true, onclick: () => rewrite(ctx, lesson) })],
@@ -120,6 +141,7 @@ export function decidedLesson(ctx, lesson, { withAuthor = false, isClosed = less
       h('p.lesson-text', null, final),
       final !== lesson.text && h('p.small.soft', null, TEXT.original(lesson.text)),
       lesson.note && h('p.small.soft', null, TEXT.noted(lesson.note)),
+      lessonChanges(lesson),
       metaLine(lesson)),
     h('div.lesson-decision', null, mark(LESSON_STATUS[lesson.status]), h('span.quiet.small', null, timeAgo(lesson.reviewed_at)),
       lesson.status === 'rejected' && !isClosed && button(TEXT.afterAll, { small: true, variant: 'quiet', onclick: (node) => approve(ctx, lesson, node) }),

@@ -40,7 +40,7 @@ async function inUse(context) {
 const read = async (file) => JSON.parse(await file.text());
 
 // A file like the ones AEON writes, with other contents.
-async function writeFile({ format = 'aeon-backup-5', exported_at: at, tables }) {
+async function writeFile({ format = 'aeon-backup-6', exported_at: at, tables }) {
   const all = SAVED.map((table) => [table, tables[table].length ? [tables[table].map((row) => canonical(row))] : []]);
   return new Blob(await Array.fromAsync(writeLines({ format, at, tables: all })));
 }
@@ -335,7 +335,7 @@ test('what is no backup, or one from an AEON of the future, is told apart', asyn
   assert.equal(await kindOf(new Blob([])), 'other');
   const base = openBase(context);
   const client = clientOf(base);
-  const newer = await writeFile({ ...await read(file), format: 'aeon-backup-6' });
+  const newer = await writeFile({ ...await read(file), format: 'aeon-backup-7' });
   const older = await writeFile({ ...await read(file), format: 'aeon-backup-3' });
   const NEWER = '它來自比較新的紀元。請先把這裡的紀元更新到同一版，再放回來。';
   assert.equal((await bringIn(client, newer, inParts)).reason, NEWER);

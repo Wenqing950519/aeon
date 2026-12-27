@@ -98,12 +98,18 @@ async function passOver(tx, used) {
   for (const other of others) if (madeFrom(other) <= madeFrom(used)) tx.update('tasks', { id: other.id, review: 'pending' }, { review: 'replaced' });
 }
 
-// `base` is the version of the memory the admin was looking at while deciding. `from_list` names the lines of the list
+// Older dashboards send the version as base. Both names must describe the same preview.
+function reviewedVersion({ base, expected_head_version: expected = base }, decision) {
+  if (base !== undefined && base !== expected) throw new AeonError('memory_changed');
+  return readText({ base: expected }, 'base', { max: 40, fallback: decision === 'drop' ? null : undefined });
+}
+
+// The admin decides on the version shown in the preview. `from_list` names the lines of the list
 // that count even though the memory was changed there meanwhile, and `keep` what stays although the list leaves it out.
 export async function reviewTidy(ctx, id, input) {
-  onlyFields(input, ['decision', 'base', 'from_list', 'keep']);
+  onlyFields(input, ['decision', 'expected_head_version', 'base', 'from_list', 'keep']);
   const decision = readOption(input, 'decision', ['use', 'drop']);
-  const base = readText(input, 'base', { max: 40, fallback: null });
+  const base = reviewedVersion(input, decision);
   const fromList = readList(input, 'from_list', { max: 1000, fallback: [] });
   const keep = readList(input, 'keep', { max: 1000, fallback: [] });
   await transact(ctx, async (tx) => {

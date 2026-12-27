@@ -33,7 +33,7 @@ test('seat codes remain canonical and human-readable across 99 and 100', async (
 });
 
 test('every template accepts the full roster, in numerical order, and rejects a 145th seat', () => {
-  for (const id of ['harbor', 'freeform', 'procurement']) {
+  for (const id of ['harbor', 'freeform', 'procurement', 'tool_choice', 'geo_eval']) {
     const template = templateById(id);
     checkSeatCount(template, seats.length);
     assert.throws(() => checkSeatCount(template, seats.length + 1));

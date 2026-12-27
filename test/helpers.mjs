@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createAeon } from '../src/core/aeon.mjs';
 import { fingerprintOf } from '../src/core/backup.mjs';
+import { VERSION_FIVE } from '../src/core/backup-lines.mjs';
 import { hashOf } from '../src/core/canonical.mjs';
 import { readGiven } from '../src/core/pieces.mjs';
 import { createResident } from '../src/core/residents.mjs';
@@ -77,7 +78,7 @@ export async function asBeforePieces(base, { tables: { pieces: _, ...tables }, .
     const { given, ...result } = task.result ?? {};
     tasks.push(given ? { ...task, result: { ...result, packet: await readGiven(base.store, task) } } : task);
   }
-  const older = { ...tables, tasks };
+  const older = Object.fromEntries(Object.entries({ ...tables, tasks }).filter(([name]) => VERSION_FIVE.includes(name)));
   return { ...backup, format: 'aeon-backup-3', tables: older, fingerprint: await hashOf(older) };
 }
 

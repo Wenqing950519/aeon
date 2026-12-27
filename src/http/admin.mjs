@@ -8,14 +8,17 @@ import { acknowledgeAlert, acknowledgeAlerts, pauseWhenUnattended } from '../cor
 import { pauseAeon, resumeAeon, showSettings, whatStands } from '../core/aeon.mjs';
 import { importAeon, restoreWhole, verifyFile } from '../core/backup.mjs';
 import { listCopies, makeCopy } from '../core/copies.mjs';
+import { freezeCorpus, listCorpora, readCorpus } from '../core/corpus.mjs';
 import { clearDemo, previewClearing, seedDemo } from '../core/demo.mjs';
 import { importDesign, previewDesign } from '../core/designs.mjs';
 import { AeonError, readable } from '../core/errors.mjs';
+import { createExperiment, experimentCsv, experimentReport, listExperiments } from '../core/experiments.mjs';
 import { readText, refuseGarbled } from '../core/input.mjs';
 import { createKey } from '../core/invite.mjs';
 import { keepKeysOutOfContent, listKeys, renewKey, revokeKey } from '../core/keys.mjs';
 import { home } from '../core/home.mjs';
 import { lab, overview } from '../core/lab.mjs';
+import { listLedger } from '../core/ledgers.mjs';
 import { listLessons } from '../core/lesson-lists.mjs';
 import { reviewLesson, reviewLessons } from '../core/lessons.mjs';
 import { addBook, archiveBook, listLibrary, previewBook } from '../core/library.mjs';
@@ -121,6 +124,16 @@ export const ADMIN_ROUTES = [
   ['GET', '/api/overview', ({ ctx }) => overview(ctx)],
   ['GET', '/api/home', ({ ctx }) => home(ctx)],
   ['GET', '/api/lab', ({ ctx }) => lab(ctx)],
+  ['GET', '/api/experiments', ({ ctx }) => listExperiments(ctx)],
+  ['POST', '/api/experiments', ({ ctx, body }) => createExperiment(ctx, body)],
+  ['GET', '/api/experiments/:id', async ({ ctx, params: [id] }) => {
+    const report = await experimentReport(ctx, id);
+    return { ...report, csv: experimentCsv(report) };
+  }],
+  ['GET', '/api/corpora', ({ ctx }) => listCorpora(ctx)],
+  ['POST', '/api/corpora', ({ ctx, body }) => freezeCorpus(ctx, body)],
+  ['GET', '/api/corpora/:id', ({ ctx, params: [id] }) => readCorpus(ctx, id)],
+  ['GET', '/api/residents/:id/ledger', ({ ctx, params: [id] }) => listLedger(ctx, id)],
   ['GET', '/api/activity', ({ ctx, query }) => listActivity(ctx, words(query, ['world', 'who', 'group', 'key', 'resident', 'since', 'until']), page(query))],
   ['GET', '/api/eras', ({ ctx, query }) => listEras(ctx, query.get('members') === '1')],
   ['POST', '/api/eras', ({ ctx, body }) => createEra(ctx, body)],

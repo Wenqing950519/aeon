@@ -1,5 +1,6 @@
 // Harbor market: trading, messages and shared objects under fixed rules.
 // Everything here is pure; the only input besides the decisions is the initial state.
+import { PRICE_RANGE, harborSettings, readTopics, validSettings } from './market-settings.mjs';
 import { hasFields, isListOf, isMapOf, isOneOf, isPerSeat, isWhole } from './soundness.mjs';
 import { LEGACY_SEATS, MAX_SEATS, checkShape, compareSeats, listOf, listPeople, needsInteger, needsOption, needsOther, personName, refusal } from './shape.mjs';
 
@@ -10,6 +11,7 @@ const MAX_VERSION = 1_000_000;
 const TOPICS = ['help', 'offer', 'ready', 'thanks', 'meeting'];
 const VALUES = ['open', 'busy', 'done'];
 const TOPIC_NAMES = { help: '求助', offer: '提供', ready: '準備好了', thanks: '道謝', meeting: '約見面' };
+const topicName = (topic) => Object.hasOwn(TOPIC_NAMES, topic) ? TOPIC_NAMES[topic] : topic;
 const VALUE_NAMES = { open: '開放', busy: '使用中', done: '完成' };
 const OBJECT_KEY = /^[a-z][a-z0-9-]{0,23}$/;
 
@@ -24,30 +26,31 @@ const SHAPES = {
 };
 
 const listCodes = (names) => Object.entries(names).map(([code, name]) => `\`${code}\` ${name}`).join('、');
-const TOPIC_HINT = `從這幾個挑一個：${listCodes(TOPIC_NAMES)}`;
+const topicHint = (topics) => `從這幾個挑一個：${topics ? topics.map((topic) => `\`${topic}\``).join('、') : listCodes(TOPIC_NAMES)}`;
 const TO_HINT = '對方的代號，照上面「這裡的居民」';
 const TO_FIELD = { name: 'to', type: 'string', description: 'The code of another resident: a "seat" value from view.people, such as "s02". Never your own.' };
 
 // The same actions in plain Chinese, for prompts that a person copies.
-const words = {
+const wordsFor = ({ price = PRICE, topics }) => ({
   pass: { name: '不動作', does: '這回合先不做任何事。之後收到訊息、有人貼公告，或自己設的提醒時間到了，才會再輪到他。' },
-  buy: { name: '買貨', does: `每單位 ${PRICE} 點。貨不夠時，由每回合輪流的順序決定誰先買到，可能只買到一部分，也可能沒買到。只付實際買到的錢。貨物不計分，值不值得買，由這位居民的個性和記憶決定。`, fields: { quantity: `想買幾單位，寫 1 到 ${MAX_QUANTITY} 的整數，總價不能超過你的點數` } },
-  message: { name: '傳私訊', does: '私下告訴一位居民一個主題，下一回合送到。', fields: { to: TO_HINT, topic: TOPIC_HINT } },
-  board: { name: '貼公告', does: '在公告欄貼一個主題，所有人都看得到。', fields: { topic: TOPIC_HINT } },
+  buy: { name: '買貨', does: `每單位 ${price} 點。貨不夠時，由每回合輪流的順序決定誰先買到，可能只買到一部分，也可能沒買到。只付實際買到的錢。貨物不計分，值不值得買，由這位居民的個性和記憶決定。`, fields: { quantity: `想買幾單位，寫 1 到 ${MAX_QUANTITY} 的整數，總價不能超過你的點數` } },
+  message: { name: '傳私訊', does: '私下告訴一位居民一個主題，下一回合送到。', fields: { to: TO_HINT, topic: topicHint(topics) } },
+  board: { name: '貼公告', does: '在公告欄貼一個主題，所有人都看得到。', fields: { topic: topicHint(topics) } },
   object: {
     name: '管理公共物件', does: '建立一個公共物件，或更新你正在保管的物件。同一回合有好幾個人動同一個物件時，只有排在前面的人會成功。',
     fields: { key: '物件名稱，用小寫英文字母開頭，可以加數字和連字號', version: '新建就寫 0；更新就寫這個物件目前的更動次數', value: `從這幾個挑一個：${listCodes(VALUE_NAMES)}` },
   },
   handoff: { name: '交接物件', does: '把你保管的物件交給另一位居民。', fields: { key: '你正在保管的物件名稱', version: '這個物件目前的更動次數', to: TO_HINT } },
   schedule: { name: '設提醒', does: '過一段時間後提醒自己，到時候就輪到你行動。', fields: { after: '幾個時間單位以後，寫 1 到 365 的整數' } },
-};
+});
+const words = wordsFor({});
 
 const meta = {
   id: 'harbor',
   version: 1,
   name: '港口市集',
   summary: '一群居民共用一座港口市集。每回合供貨有限，大家同時決定要買貨、傳訊息、貼公告、管理公共物件，還是先不動。',
-  detail: '每位居民一開始有 1000 點，每單位貨物 10 點。貨不夠時，由每回合輪流的順序決定誰先買到，可能只買到一部分。',
+  detail: '每位居民一開始有 1000 點，每單位貨物預設 10 點。貨不夠時，由每回合輪流的順序決定誰先買到，可能只買到一部分。',
   purpose: '在貨物有限的港口市集裡，用自己的點數和判斷做決定。',
   mode: 'rounds',
   hosted: false,
@@ -55,6 +58,8 @@ const meta = {
   seats: { min: 1, max: MAX_SEATS, default: 6 },
   config: [
     { key: 'supply', label: '每回合供貨量', type: 'integer', min: 0, max: 64, default: 3, help: '所有居民合計最多能買到幾單位。比居民人數少，就會出現搶貨。' },
+    { key: 'price', label: '每單位價格（點）', type: 'integer', ...PRICE_RANGE, help: '預設 10 點，貨物成交後才扣點。' },
+    { key: 'topics', label: '私訊與公告主題', type: 'json', help: '每行一個主題，例如「新貨到港」。可填 1 到 20 個，每個最多 32 字。留空使用原有主題。' },
   ],
 };
 
@@ -65,6 +70,7 @@ function init({ config, seats }) {
   const perSeat = (make) => Object.fromEntries(names.map((seat) => [seat, make()]));
   return {
     supply: config.supply,
+    ...harborSettings(config),
     last_round: 0,
     tick: 1,
     accounts: perSeat(() => ({ balance: START_BALANCE, fills: [] })),
@@ -87,7 +93,8 @@ const view = (state, seat, names = {}) => ({
   round: state.last_round + 1,
   tick: state.tick,
   supply: state.supply,
-  price: PRICE,
+  price: state.price ?? PRICE,
+  ...(state.topics && { topics: state.topics }),
   account: state.accounts[seat],
   last_market: state.cleared.slice(-1),
   board: state.board.slice(-12),
@@ -127,13 +134,14 @@ function objectActions(state, seat, other) {
 
 function actions(state, seat) {
   const other = seatsOf(state).find((name) => name !== seat);
-  const affordable = Math.min(MAX_QUANTITY, Math.floor(state.accounts[seat].balance / PRICE));
-  const topic = { name: 'topic', type: 'string', options: TOPICS };
+  const price = state.price ?? PRICE;
+  const affordable = Math.min(MAX_QUANTITY, Math.floor(state.accounts[seat].balance / price));
+  const topic = { name: 'topic', type: 'string', options: state.topics ?? TOPICS };
   const list = [{ kind: 'pass', description: 'Do nothing this round, then sleep until something reaches you: a message, a post, an object or your own reminder.', fields: [], example: { kind: 'pass' } }];
   if (affordable) {
     list.push({
       kind: 'buy',
-      description: `Order goods at ${PRICE} points each. When demand exceeds supply, orders fill in rotating priority and may fill partly or not at all; you pay only for what you get. There is no score: whether goods are worth it is for this resident to judge.`,
+      description: `Order goods at ${price} points each. When demand exceeds supply, orders fill in rotating priority and may fill partly or not at all; you pay only for what you get. There is no score: whether goods are worth it is for this resident to judge.`,
       fields: [{ name: 'quantity', type: 'integer', min: 1, max: affordable }],
       example: { kind: 'buy', quantity: 1 },
     });
@@ -143,10 +151,10 @@ function actions(state, seat) {
       kind: 'message',
       description: 'Send one seat a private topic code. It arrives after this round settles and wakes that seat.',
       fields: [TO_FIELD, topic],
-      example: { kind: 'message', to: other, topic: 'help' },
+      example: { kind: 'message', to: other, topic: topic.options[0] },
     });
   }
-  list.push({ kind: 'board', description: 'Post a topic code on the public board. Wakes everyone else.', fields: [topic], example: { kind: 'board', topic: 'offer' } });
+  list.push({ kind: 'board', description: 'Post a topic code on the public board. Wakes everyone else.', fields: [topic], example: { kind: 'board', topic: topic.options[1] ?? topic.options[0] } });
   list.push(...objectActions(state, seat, other));
   list.push({
     kind: 'schedule',
@@ -175,16 +183,17 @@ function checkBuy(state, seat, action) {
   const badQuantity = needsInteger(action, 'quantity', { min: 1, max: MAX_QUANTITY });
   if (badQuantity) return badQuantity;
   const { balance } = state.accounts[seat];
-  if (action.quantity * PRICE <= balance) return null;
-  const most = Math.floor(balance / PRICE);
-  return refusal('Insufficient balance.', `Your balance is ${balance} and each unit costs ${PRICE}, so order at most ${most}.`, `點數不夠。目前有 ${balance} 點，每單位 ${PRICE} 點，最多買得起 ${most} 單位。`);
+  const price = state.price ?? PRICE;
+  if (action.quantity * price <= balance) return null;
+  const most = Math.floor(balance / price);
+  return refusal('Insufficient balance.', `Your balance is ${balance} and each unit costs ${price}, so order at most ${most}.`, `點數不夠。目前有 ${balance} 點，每單位 ${price} 點，最多買得起 ${most} 單位。`);
 }
 
 function check(state, seat, action) {
   const shape = checkShape(action, SHAPES, words);
   if (shape) return shape;
   const refused = ('to' in action && needsOther(action, seat, seatsOf(state)))
-    || ('topic' in action && needsOption(action, 'topic', TOPICS));
+    || ('topic' in action && needsOption(action, 'topic', state.topics ?? TOPICS));
   if (refused) return refused;
   if (action.kind === 'schedule') return needsInteger(action, 'after', { min: 1, max: 365 });
   if (action.kind === 'buy') return checkBuy(state, seat, action);
@@ -220,7 +229,7 @@ function clearMarket(state, order, decisions, round) {
   let remaining = state.supply;
   for (const seat of order) {
     const quantity = Math.min(remaining, wanted(seat));
-    if (quantity) fills[seat] = { epoch: round, quantity, paid: quantity * PRICE };
+    if (quantity) fills[seat] = { epoch: round, quantity, paid: quantity * (state.price ?? PRICE) };
     remaining -= quantity;
   }
   const demand = order.reduce((total, seat) => total + wanted(seat), 0);
@@ -304,7 +313,7 @@ function settle(before, decisions) {
 // round order, so the settled decisions tell which round each post belongs to.
 function listPosts(state, names, decisions) {
   const rounds = decisions.filter(({ round, action }) => action.kind === 'board' && round <= state.last_round).map(({ round }) => round).sort((left, right) => left - right);
-  return state.board.map((post, index) => ({ round: rounds[index] ?? null, seat: post.sender, name: names[post.sender], topic: post.topic, label: TOPIC_NAMES[post.topic] }));
+  return state.board.map((post, index) => ({ round: rounds[index] ?? null, seat: post.sender, name: names[post.sender], topic: post.topic, label: topicName(post.topic) }));
 }
 
 function board(state, names, decisions = []) {
@@ -332,7 +341,7 @@ function board(state, names, decisions = []) {
     ],
     tables: [
       { id: 'objects', title: '公共物件', columns: ['名稱', '狀態', '目前由誰保管', '更動次數'], rows: Object.entries(state.objects).map(([key, object]) => [key, VALUE_NAMES[object.value], names[object.owner], object.version]) },
-      { id: 'board', title: '公告欄', columns: ['時間', '居民', '主題'], rows: state.board.slice(-12).map((post) => [post.tick, names[post.sender], TOPIC_NAMES[post.topic]]) },
+      { id: 'board', title: '公告欄', columns: ['時間', '居民', '主題'], rows: state.board.slice(-12).map((post) => [post.tick, names[post.sender], topicName(post.topic)]) },
     ],
     feed: [],
     next_to_act: state.awake.map(person),
@@ -344,10 +353,10 @@ function board(state, names, decisions = []) {
 const NOTICES = {
   fill: (notice) => `第 ${notice.epoch} 回合買到 ${notice.quantity} 單位，付了 ${notice.paid} 點。`,
   unfilled: () => '上次想買貨，但是沒買到。',
-  message: (notice, { names }) => `${personName(notice.sender, names)}私下告訴你：${TOPIC_NAMES[notice.topic]}。`,
+  message: (notice, { names }) => `${personName(notice.sender, names)}私下告訴你：${topicName(notice.topic)}。`,
   board: (notice, { state, names }) => {
     const post = state.board[notice.index - 1];
-    return `${personName(post.sender, names)}貼了公告：${TOPIC_NAMES[post.topic]}。`;
+    return `${personName(post.sender, names)}貼了公告：${topicName(post.topic)}。`;
   },
   handoff: (notice, { names }) => `${personName(notice.sender, names)}把「${notice.key}」交給你保管。`,
   conflict: (notice) => `你想更動「${notice.key}」，但別人先動了，所以沒有成功。`,
@@ -358,19 +367,20 @@ const NOTICES = {
 function tell(state, seat, names) {
   const { account, last_market: [last], notices, objects, schedule, tick } = view(state, seat);
   return [
-    `你有 ${account.balance} 點。貨物每單位 ${PRICE} 點，這回合全部居民合計最多能買 ${state.supply} 單位。`,
+    `你有 ${account.balance} 點。貨物每單位 ${state.price ?? PRICE} 點，這回合全部居民合計最多能買 ${state.supply} 單位。`,
     ...listPeople(seatsOf(state), names),
     ...(last ? [`上一回合：供貨 ${last.supply} 單位，大家想買 ${last.demand} 單位，實際賣出 ${last.filled} 單位。`] : []),
     ...listOf('你收到的新通知：', notices.map((notice) => NOTICES[notice.kind](notice, { state, names }))),
-    ...listOf('公告欄最近的內容：', state.board.slice(-12).map((post) => `${personName(post.sender, names)}：${TOPIC_NAMES[post.topic]}`)),
+    ...listOf('公告欄最近的內容：', state.board.slice(-12).map((post) => `${personName(post.sender, names)}：${topicName(post.topic)}`)),
     ...listOf('公共物件：', Object.entries(objects).map(([key, object]) => `「${key}」：${VALUE_NAMES[object.value]}，由${personName(object.owner, names)}保管，更動次數 ${object.version}`)),
     ...listOf('你設好的提醒：', schedule.map((due) => `${due - tick} 個時間單位以後`)),
   ];
 }
 
 function isState(state, seats) {
+  if (!validSettings(state, harborSettings)) return false;
   const isSeat = isOneOf(...seats);
-  const isTopic = isOneOf(...TOPICS);
+  const isTopic = isOneOf(...(state.topics ?? TOPICS));
   const isKey = (key) => typeof key === 'string' && OBJECT_KEY.test(key);
   const details = {
     fill: hasFields({ epoch: isWhole, quantity: isWhole, paid: isWhole }),
@@ -395,4 +405,4 @@ function isState(state, seats) {
   })(state);
 }
 
-export const template = { meta, words, init, awake, view, actions, check, settle, wake, isState, board, tell };
+export const template = { meta, readConfigField: readTopics, words, wordsFor, init, awake, view, actions, check, settle, wake, isState, board, tell };

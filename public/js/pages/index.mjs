@@ -3,6 +3,7 @@ import { isResearch } from '../space.mjs';
 import activity from './activity.mjs';
 import alerts from './alerts.mjs';
 import connect from './connect.mjs';
+import experiments from './experiments.mjs';
 import glossary from './glossary.mjs';
 import guide from './guide.mjs';
 import kit from './kit.mjs';
@@ -18,4 +19,4 @@ import world from './world.mjs';
 import worldReport from './world-report.mjs';
 import worlds from './worlds.mjs';
 
-export const pages = [life, residents, resident, ...(isResearch ? [] : [library]), worlds, world, worldReport, tasks, overview, lessons, alerts, activity, connect, settings, guide, glossary, kit];
+export const pages = [life, residents, resident, ...(isResearch ? [] : [library]), worlds, world, worldReport, tasks, overview, experiments, lessons, alerts, activity, connect, settings, guide, glossary, kit];

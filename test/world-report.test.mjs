@@ -15,8 +15,8 @@ async function market(t) {
     assert.equal(status, 200, JSON.stringify(body));
   };
   await send(first, 'act', { action: { kind: 'buy', quantity: 2 } });
-  await send(first, 'lesson', { text: '先買先贏。' });
   await send(second, 'act', { action: { kind: 'buy', quantity: 4 } });
+  await send(first, 'lesson', { text: '先買先贏。' });
   const report = () => base.must('GET', `/api/worlds/${id}/report`);
   return { base, id, residents, report };
 }

@@ -57,7 +57,7 @@ async function setup(ctx, sample) {
       h('p', null, TEXT.about), h('p.small.soft', null, TEXT.cost), whatDiffers(sample.contents),
       textField({ name: 'name', label: TEXT.name, value: TEXT.named, max: 48 }),
       h('details', null, h('summary', null, TEXT.more), h('div.form', null,
-        template.config.map((field) => configField(field, [], {})),
+        template.config.map((field) => configField(field, [], {}, template.id)),
         numberField({ name: 'seed', label: TEXT.seed, min: 1, max: 2147483648, optional: true, help: TEXT.seedHelp }))),
     ],
     onSubmit: async (values) => {

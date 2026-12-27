@@ -22,7 +22,7 @@
 //           request looks at or clears away
 import { contentsOf, countMissing, workingNow } from './backup-cost.mjs';
 import { amountOf, goOnChecking, startCheck } from './backup-check.mjs';
-import { FORMAT, START, UnreadableFile, isEnd, newerFormat, readLines, splitLines } from './backup-lines.mjs';
+import { FORMAT, START, UnreadableFile, isEnd, lineTables, newerFormat, readLines, splitLines } from './backup-lines.mjs';
 import { takeIn } from './backup-rows.mjs';
 import { SAYS, Unsound, ensure } from './backup-says.mjs';
 import { AeonError } from './errors.mjs';
@@ -236,8 +236,9 @@ async function closeFile({ state, next }, isWhole) {
 }
 
 function openFile(state, { format, exported_at: at }) {
-  ensure(format === FORMAT, newerFormat(format) ? SAYS.newer : SAYS.format);
+  ensure(lineTables(format), newerFormat(format) ? SAYS.newer : SAYS.format);
   state.exported_at = at;
+  state.check.tally.legacy = format !== FORMAT;
 }
 
 // Goes through the lines and writes the rows of one table after the other. ends: where each line ends in the file.
@@ -284,11 +285,12 @@ export const receivePart = (ctx, id, { from, bytes }, place) => attend(ctx, id, 
 });
 
 // A backup that is there as a whole already. tables: [name, rows] in the order of SAVED. It goes the same way.
-export async function takeWhole(ctx, { exported_at: at, tables }, place) {
+export async function takeWhole(ctx, { exported_at: at, tables, legacy }, place) {
   const id = await begin(ctx, { exported_at: at });
   let ready = await goOn(ctx, id, place);
   while (ready.stage === 'clear') ready = await goOn(ctx, id, place);
   return attend(ctx, id, place, async (attempt) => {
+    attempt.state.check.tally.legacy = legacy;
     for (const [table, all] of tables) {
       const { rows } = withoutOwn({ table, rows: all }, attempt.own);
       for (let first = 0; first < rows.length || first === 0; first += TOGETHER) await takeRows(attempt, { table, rows: rows.slice(first, first + TOGETHER) });

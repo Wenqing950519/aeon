@@ -58,6 +58,38 @@ async function entries(store, keys) {
   return new Map(rows.map(({ key, value }) => [key, value]));
 }
 
+// Search the durable publications, not the rotating front page. Apply the
+// current group's sharing choices even to old publications. Invitations never
+// enter this index, including for someone who took part in the invitation.
+export async function* publicWorks(tx, life, exploration) {
+  const me = life.resident_id;
+  const group = await members(tx.store, me, exploration);
+  if (!group.has(me)) return;
+  const prefix = keyOf('work_');
+  const batch = 100;
+  let cursor = prefix;
+  for (;;) {
+    const where = { key: { gt: cursor, lte: prefix + '~' } };
+    const rows = await tx.store.list('settings', { where, order: 'key', limit: batch });
+    const works = rows.filter(({ key, value }) => key === keyOf(value?.id) && group.has(value?.author));
+    const threads = await entries(tx.store, works.flatMap(({ value }) => value.thread ? [keyOf(value.thread)] : []));
+    for (const row of works) {
+      const { id, author, text, at, thread } = row.value;
+      const topic = threads.get(keyOf(thread));
+      if (thread && (topic?.action !== 'propose' || topic.to || !visible(topic, group, me))) continue;
+      // Pin only the work and people used in the final search results.
+      const pin = () => {
+        tx.require('settings', row);
+        for (const person of new Set([me, author, ...(thread ? [topic.author] : [])])) requireMember(tx, group, person);
+        if (thread) tx.require('settings', { key: keyOf(thread), value: topic });
+      };
+      yield { id, author, text, at, visibility: 'public', ...(thread && { thread }), pin };
+    }
+    if (rows.length < batch) break;
+    cursor = rows.at(-1).key;
+  }
+}
+
 // The history is durable. Only short lists of references are examined on a visit.
 // Invitations have a private index; public entries rotate with the viewer and step.
 export async function communityView(store, life, exploration) {

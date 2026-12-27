@@ -5,6 +5,7 @@ import { SAYS, ensure } from './backup-says.mjs';
 import { hashOf, sameValue } from './canonical.mjs';
 import { EDITION, eligible, material } from './district.mjs';
 import { isInteger } from './input.mjs';
+import { verifyLedgerEvidence } from './ledgers.mjs';
 import { afterCommit, emptyHistory, proposalHash } from './life-history.mjs';
 import { RECALL, recall } from './life-memory.mjs';
 import { BY_HAND } from './life-scope.mjs';
@@ -195,8 +196,10 @@ async function lessonEntries(next, id) {
 async function checkLessons(next, id, lessons, memo) {
   if (!memo.has(id)) memo.set(id, await lessonEntries(next, id));
   const { proposals, reviews } = memo.get(id);
+  const columns = ['action_id', 'seq', 'author', 'committed_at', 'receipt'];
+  if (lessons.some(({ source }) => source.ops)) columns.push('resident_id', 'decision', 'result');
   const [actions, memories] = await Promise.all([
-    rowsBy(next, 'life_actions', { key: 'action_id', values: lessons.map(({ source }) => source.action_id), where: { resident_id: id }, columns: ['action_id', 'seq', 'author', 'committed_at', 'receipt'] }),
+    rowsBy(next, 'life_actions', { key: 'action_id', values: lessons.map(({ source }) => source.action_id), where: { resident_id: id }, columns }),
     rowsById(next, 'memory_versions', lessons.map(({ version_id: version }) => version)),
   ]);
   for (const lesson of lessons) {
@@ -205,6 +208,7 @@ async function checkLessons(next, id, lessons, memo) {
     valid(original.id === lesson.id && lesson.source.step === (row.seq + 1) / 2 && lesson.proposed_by === row.author);
     valid(lesson.created_at === row.committed_at && proposals.get(lesson.id) === await proposalHash(lesson));
     valid(original.status === 'pending' || original.status === lesson.status);
+    if (lesson.source.ops) valid(verifyLedgerEvidence(row, lesson));
     verifyReview(lesson, reviews.get(lesson.id), memories);
   }
 }

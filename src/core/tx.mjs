@@ -81,6 +81,8 @@ function createTx(ctx) {
     // Data must be plain JSON: it is hashed now and read back later.
     event: (worldId, { round = 0, kind, actor, data = {} }) =>
       pendingEvents.push({ world_id: worldId, round, kind, actor, data: JSON.parse(JSON.stringify(data)), at }),
+    // A pasted batch may settle the round and propose its lessons in this same transaction.
+    settled: (worldId, round) => pendingEvents.some((e) => e.world_id === worldId && e.round === round && e.kind === 'round_settled'),
 
     // For a command that writes a whole log anew: the entry its own events follow, if the new log has any.
     replaceLog: (worldId, last) => replacedLogs.set(worldId, last),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { communityView, planCommunity, saveCommunity } from '../src/core/community.mjs';
+import { saveDiscovery } from '../src/core/discovery.mjs';
 import { configureLife, configureSelection } from '../src/core/life-state.mjs';
 import { retireResident } from '../src/core/residents.mjs';
 import { transact } from '../src/core/tx.mjs';
@@ -36,6 +37,29 @@ const accept = (thread) => ({ action: 'reply', thread, answer: 'accept', text: '
 const publish = (text) => ({ action: 'publish', text });
 const proposal = { action: 'propose', text: '按日期整理資料' };
 const denied = { code: 'life_scope' };
+
+test('the index reaches older public works, never invitations, opt-outs or another session group', async (t) => {
+  const { a, b, c, act, ctx, store, session, view } = await district(t);
+  const search = (query, scope = session) => transact(ctx, async (tx) =>
+    saveDiscovery(tx, { resident_id: a, revision: 1 }, scope, { id: query, action_id: query, resident_id: a,
+      decision: { origin: { exploration: scope.id }, tool: { action: 'index', query } } }));
+  const { work } = await act(b, publish('百年前的木刻圖'));
+  for (let i = 0; i < 25; i++) await act(b, publish('後來的作品 ' + i));
+  const { thread } = await act(a, invitation(b));
+  await act(b, accept(thread));
+  await act(b, { ...publish('未公開的剪影'), thread });
+  assert.ok(!(await view(a)).works.some(({ id }) => id === work));
+  assert.equal((await search('木刻圖')).hits[0].id, work);
+  assert.equal((await search('未公開的剪影')).matched, false);
+  assert.equal((await search('木刻圖', { ...session, resident_ids: [a, c] })).matched, false);
+  const commit = store.commit;
+  store.commit = async (batch) => {
+    store.commit = commit;
+    await configureLife(ctx, { residents: [b], social: false });
+    return commit(batch);
+  };
+  assert.equal((await search('木刻圖')).matched, false);
+});
 
 test('invitations remain bilateral across sessions, including work and recorded fulfilment', async (t) => {
   const { a, b, c, act, view, session, restore, store } = await district(t);

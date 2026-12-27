@@ -3,6 +3,7 @@ import { ACTOR, SEVERITY, SHOP_REFUSAL, TOPIC, connectionName } from './words.mj
 
 const OBJECT_STATE = { open: '開放', busy: '使用中', done: '完成' };
 const SOMEONE = '另一位居民';
+export const topicName = (topic) => Object.hasOwn(TOPIC, topic) ? TOPIC[topic] : topic;
 
 const PAUSED = /[。！？!?.，]\s*$/;
 
@@ -11,10 +12,11 @@ const PAUSED = /[。！？!?.，]\s*$/;
 // What a resident chose to do, without the name in front.
 const ACTIONS = {
   __proto__: null,
+  choose: ({ option, reason, citation, share }) => ['選擇「' + option + '」', reason, citation && '引用「' + citation + '」的資料', share && '公開推薦「' + share + '」'].filter(Boolean).join('，'),
   pass: () => '這回合先不動',
   buy: ({ quantity }) => `想買 ${quantity} 單位`,
-  message: ({ to, topic }, nameOf) => `傳訊息給${nameOf(to)}：${TOPIC[topic]}`,
-  board: ({ topic }) => `貼出公告：${TOPIC[topic]}`,
+  message: ({ to, topic }, nameOf) => `傳訊息給${nameOf(to)}：${topicName(topic)}`,
+  board: ({ topic }) => `貼出公告：${topicName(topic)}`,
   object: ({ key, value }) => `把「${key}」設為${OBJECT_STATE[value]}`,
   handoff: ({ key, to }, nameOf) => `把「${key}」交給${nameOf(to)}`,
   schedule: ({ after }) => `設定提醒，${after} 個時間單位後再看`,

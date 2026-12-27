@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { ConflictError, DoubleError, SAVED, TABLES } from '../src/store/schema.mjs';
+import { upgradeResearch } from '../src/store/spaces.mjs';
 import { openSqliteStore } from '../src/store/sqlite.mjs';
 import { nextOf } from '../src/store/twins.mjs';
 import { migrationFiles, openStore } from './engine.mjs';
@@ -20,6 +21,119 @@ const open = (context) => {
   context.after(() => root.close());
   return root;
 };
+
+const added = ['library_books', 'library_pages', 'library_marks', 'works', 'corpora', 'corpus_pages',
+  'resident_beliefs', 'entity_impressions', 'social_relations', 'experiments'];
+
+test('each space and its staged restore have independent reading, learning and experiment tables', async (context) => {
+  const root = open(context);
+  await root.createSpace(daily, legacy);
+  await root.createSpace(other);
+  for (const name of added) assert.ok(SAVED.includes(name), name);
+  const child = root.inSpace(other.id);
+  const row = { id: 'exp', value: { stage: 2 }, created_at: daily.created_at };
+  await child.commit([{ op: 'begin' }]);
+  const staging = nextOf(child);
+  for (const name of added) assert.equal(await staging.count(name), 0);
+  await child.commit([staging.add('experiments', row), { op: 'exchange' }]);
+  assert.deepEqual(await child.get('experiments', { id: row.id }), row);
+  for (const store of [root, root.inSpace('daily')]) {
+    assert.ok((await store.readAll(added.map((table) => ({ table })))).every((rows) => !rows.length));
+  }
+});
+
+function earlierReading(db, prefix, title) {
+  const put = db.prepare(`INSERT INTO ${prefix}settings (key, value) VALUES (?, ?)`);
+  const book = { id: 'book_abcdefghij', title, source: '', description: '', pages: 2, kind: 'reading', builtin: false };
+  const at = daily.created_at;
+  put.run('library:book:' + book.id, JSON.stringify(book));
+  put.run('library:archive:book_bcdefghijk', JSON.stringify({ ...book, id: 'book_bcdefghijk', archived_at: at }));
+  put.run('library:page:' + book.id + ':1', JSON.stringify('甲📖' + title));
+  put.run('library:page:' + book.id + ':2', JSON.stringify('乙'));
+  put.run('library:mark:' + book.id + ':reader', JSON.stringify({ book_id: book.id, resident_id: 'reader', page: 1, at }));
+  // An unverified activity cannot be promoted by placing its id in a notebook.
+  const works = ['new', 'older', 'reported'].map((id) => ({ id, action_id: id, title, text: id, date: at, session: null }));
+  put.run('notebook:reader', JSON.stringify({ resident_id: 'reader', works, recent: [] }));
+  const record = db.prepare(`INSERT INTO ${prefix}life_actions
+    (id, resident_id, action_id, seq, generation, author, decision, prepared_at, attempts, last_attempt_at, result, committed_at, receipt, published)
+    VALUES (?, 'reader', ?, ?, 1, 'author', ?, ?, 1, ?, ?, ?, '{}', 0)`);
+  for (const [seq, action] of ['note', 'compute'].entries()) {
+    const decision = { kind: 'discover', origin: { exploration: 'session' }, tool: { action, title, program: 'stats', data: [1, 2] } };
+    const work = { id: action, action_id: action, session: 'session', date: at, title, text: 'first' };
+    const extra = seq ? { summary: 'stats', output: { sum: 3 } } : { work };
+    const discovery = { action, work_id: action, status: 'ok', ...extra };
+    record.run(action, action, seq + 1, JSON.stringify(decision), at, at, JSON.stringify({ outcome: 'ok', verification: 'discovery', discovery }), at);
+  }
+  const decision = JSON.stringify({ kind: 'discover', tool: { action: 'compute', title, program: 'mean', data: [1, 0, 0] } });
+  for (const [i, verification] of ['discovery', 'reported'].entries()) {
+    const discovery = { action: 'compute', work_id: verification, status: 'ok', summary: 'mean', output: 1 / 3 };
+    record.run(verification, verification, i + 3, decision, at, at, JSON.stringify({ outcome: 'ok', verification, discovery }), at);
+  }
+}
+
+test('opening a pre-research database recovers old pages and works in their original spaces, including archives', async (context) => {
+  const folder = mkdtempSync(join(tmpdir(), 'aeon-reading-'));
+  const file = join(folder, 'upgrade.sqlite');
+  const db = new DatabaseSync(file);
+  for (const { name, statements } of migrationFiles()) {
+    if (name >= '0007') break;
+    for (const sql of statements) db.exec(sql);
+  }
+  for (const space of [legacy, daily, other]) {
+    db.prepare('INSERT INTO spaces VALUES (?, ?, ?, ?)').run(space.id, space.name, Number(space === other), space.created_at);
+    const prefix = space === legacy ? '' : space.id + '_';
+    if (prefix) for (const table of ['settings', 'life_actions']) {
+      const { sql } = db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(table);
+      db.exec(sql.replace('TABLE ' + table, 'TABLE ' + prefix + table));
+    }
+    earlierReading(db, prefix, space.name);
+  }
+  db.close();
+  const root = openSqliteStore(file);
+  context.after(() => {
+    root.close();
+    rmSync(folder, { recursive: true, maxRetries: 5 });
+  });
+  for (const { id, name } of [legacy, daily, other]) {
+    const space = root.inSpace(id);
+    assert.equal((await space.get('library_books', { id: 'book_abcdefghij' })).value.title, name);
+    const archived = await space.get('library_books', { id: 'book_bcdefghijk' });
+    assert.equal(archived.archived_at, daily.created_at);
+    assert.equal(archived.value.archived_at, undefined);
+    assert.equal((await space.get('library_pages', { id: 'book_abcdefghij:1' })).text, '甲📖' + name);
+    assert.equal((await space.get('library_marks', { id: 'book_abcdefghij:reader' })).page, 1);
+    assert.equal(await space.count('settings'), 6);
+    const works = await space.list('works', { order: '-rowid' });
+    assert.deepEqual(works.map((row) => row.id), ['new', 'older', 'discovery', 'compute', 'note']);
+    assert.equal(works[2].value.computation.output, 1 / 3);
+    assert.deepEqual(works[3].value, { id: 'compute', action_id: 'compute', session: 'session', title: name, text: 'stats', date: daily.created_at,
+      computation: { program: 'stats', data: [1, 2], output: { sum: 3 } } });
+    assert.equal(works[4].value.text, 'first');
+  }
+});
+
+test('the numbered upgrade and deployed space upgrade preserve newer decisions on retry', () => {
+  const db = new DatabaseSync(':memory:');
+  const files = migrationFiles();
+  for (const file of files.filter(({ name }) => name < '0007')) for (const sql of file.statements) db.exec(sql);
+  const { statements } = files.find(({ name }) => name === '0007_research.sql');
+  assert.deepEqual(statements.map((sql) => sql.replaceAll('\r', '')), upgradeResearch('legacy'));
+  assert.throws(() => upgradeResearch('legacy;'), /invalid space id/);
+  earlierReading(db, '', legacy.name);
+  for (const sql of statements) db.exec(sql);
+  db.exec("UPDATE library_books SET archived_at = '2026-12-28' WHERE archived_at IS NULL");
+  db.exec("UPDATE library_marks SET page = 2, at = '2026-12-28'");
+  db.exec("UPDATE settings SET value = json_set(value, '$.title', 'old') WHERE key GLOB 'library:book:*'");
+  for (const sql of upgradeResearch('legacy')) db.exec(sql);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM works').get().n, 5);
+  const { value } = db.prepare("SELECT value FROM works WHERE id = 'discovery'").get();
+  assert.equal(value, JSON.stringify(JSON.parse(value)));
+  const book = db.prepare('SELECT value, archived_at FROM library_books WHERE id = ?').get('book_abcdefghij');
+  assert.equal(book.archived_at, '2026-12-28');
+  assert.equal(JSON.parse(book.value).title, legacy.name);
+  assert.equal(db.prepare('SELECT page FROM library_marks').get().page, 2);
+  db.close();
+});
 
 test('a pre-directory database upgrades in place, with all new objects durable and fully scoped', async (context) => {
   const folder = mkdtempSync(join(tmpdir(), 'aeon-spaces-'));

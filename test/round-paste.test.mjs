@@ -62,6 +62,36 @@ test('a decision that cannot be used leaves only its own resident waiting', asyn
   assert.deepEqual([(await world(base, id)).round, (await logged('decision')).length], [2, 3]);
 });
 
+test('complete pasted decisions still await the host or manual settlement before any lesson', async (t) => {
+  for (const options of [{ mode: 'manual' }, { template: 'freeform', config: { setting: '雨天的車站' } }]) {
+    const { base, id, copy, send, logged } = await round(t, 2, options);
+    const copied = await copy();
+    assert.doesNotMatch(copied.prompt, /`lesson`/);
+    const single = await base.must('GET', `/api/tasks/${copied.people[0].task_id}/prompt`);
+    assert.doesNotMatch(single.prompt, /`lesson`/);
+    const { body } = await send(copied, { s01: { ...PASS, lesson: '雨天人少。' }, s02: PASS });
+    assert.ok(body.results.every((row) => row.accepted));
+    assert.equal(body.results[0].lesson, null);
+    assert.match(body.results[0].lesson_note, /結算/);
+    assert.equal((await world(base, id)).round_status, options.mode ? 'ready' : 'hosting');
+    assert.deepEqual([(await logged('round_settled')).length, await base.store.count('lessons')], [0, 0]);
+  }
+});
+
+test('a partially pasted round only takes new lessons when the last decisions settle together', async (t) => {
+  const { base, copy, send, logged } = await round(t, 3);
+  const copied = await copy();
+  const first = { s01: { ...PASS, lesson: '事前推測。' } };
+  const partial = await send(copied, first);
+  assert.deepEqual([partial.body.results[0].accepted, partial.body.results[0].lesson], [true, null]);
+  const all = { ...first, s02: { ...PASS, lesson: '先看公告。' }, s03: { ...PASS, lesson: '先確認存貨。' } };
+  const done = await send(copied, all);
+  assert.deepEqual(done.body.results.map(({ lesson }) => lesson?.status ?? null), [null, 'pending', 'pending']);
+  const again = await send(copied, all);
+  assert.deepEqual(again.body.results.map((r) => r.lesson), done.body.results.map((r) => r.lesson));
+  assert.deepEqual([(await logged('round_settled')).length, await base.store.count('lessons')], [1, 2]);
+});
+
 test('an answer by names is understood, and one that decides for nobody is refused', async (t) => {
   const { copy, send, logged } = await round(t, 2);
   assert.equal((await send(await copy(), '兩位都先觀察。')).body.error.code, 'no_answer_found');

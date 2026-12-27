@@ -54,6 +54,11 @@ test('the life tool list separates exact web reads, offline discovery and timed 
   assert.equal(original.life_prepare.inputSchema.properties.tool, undefined);
   const offline = await timed(base, { web_limit: 2 });
   const local = await offline.list();
+  const material = local.life_prepare.outputSchema.properties.material;
+  assert.equal(material?.properties.page_ref.type, 'string');
+  const lessonOf = (tools) => tools.life_commit.inputSchema.properties.result.properties.lesson.properties;
+  assert.equal(lessonOf(local).page_ref.type, 'string');
+  assert.equal(lessonOf(original).page_ref, undefined);
   assert.ok(!capabilities(local).includes('search'));
   assert.deepEqual(names(local), ['index', 'library', 'note']);
   assert.equal(local.life_prepare.annotations.openWorldHint, false);
@@ -175,7 +180,7 @@ test('a resident can save a private note over MCP and see it once after a repeat
   await guest.call('life_yield', identify(saved));
 });
 
-test('offline library pages arrive at commit and only their reader sees the bookmark and text', async (t) => {
+test('offline pages can be read before commit and only the reader keeps the bookmark and history', async (t) => {
   const base = openBase(t);
   const [reader, neighbor] = await addResidents(base.ctx, 2);
   const reading_hint = '先想想不同版本會不會影響閱讀';
@@ -192,7 +197,14 @@ test('offline library pages arrive at commit and only their reader sees the book
     });
     assert.equal(prepared.error, undefined);
     assert.equal(prepared.discovery, undefined);
-    return guest.call('life_commit', { ...identify(prepared), action_id, result: {} });
+    const { page_ref, text } = prepared.material;
+    assert.ok(page_ref && text);
+    const result = { lesson: { text: '記下這一頁的閱讀進度。', page_ref } };
+    const receipt = await guest.call('life_commit', { ...identify(prepared), action_id, result });
+    assert.equal(receipt.discovery.text, text);
+    const lesson = await base.store.get('lessons', { id: receipt.lesson.id });
+    assert.equal(lesson.source.verification, 'library_curated');
+    return receipt;
   };
   const saved = await read(first, 'first-page');
   assert.equal(saved.accepted, true);

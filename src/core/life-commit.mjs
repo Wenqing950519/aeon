@@ -6,7 +6,9 @@ import { countCompletion, timedFor } from './exploration.mjs';
 import { GROWTH_VERSION } from './growth.mjs';
 import { pinPerson } from './identity.mjs';
 import { onlyFields, readFlag, readObject, readOption, readText } from './input.mjs';
+import { proposeLedgerOps } from './ledgers.mjs';
 import { proposeLesson } from './lessons.mjs';
+import { pageReference } from './library.mjs';
 import { ADDRESS, actionWhere, actorOf, address, checkAccess, contentOf, current, noted, recordYield, requireWriter, shortId } from './life-access.mjs';
 import { progressText } from './life-prepare.mjs';
 import { afterCommit } from './life-history.mjs';
@@ -60,15 +62,30 @@ function resultOf(tx, life, row, input) {
   return result;
 }
 
+// The activity keeps its original verification for replay. Only the lesson
+// distinguishes a confirmed local reading from a web report or an unverified claim.
+async function lessonSource(row, result, lesson) {
+  const { decision } = row;
+  if (decision.kind === 'web' || viaSearch(decision)) return { verification: 'reported_web' };
+  const page = result.discovery;
+  if (decision.tool?.action === 'library' && page?.status === 'ok' && page.text.trim()
+      && lesson.page_ref === await pageReference(row, page)) {
+    return { verification: 'library_curated', book_id: page.book_id, page: page.page, title: page.title };
+  }
+  const shared = decision.peer || result.published || decision.tool?.action === 'reply';
+  return { verification: shared ? 'community' : result.verification, title: titleOf(decision.source) };
+}
+
 async function learning(tx, life, row, result, input) {
   if (input.lesson === undefined) return null;
   const lesson = readObject(input, 'lesson');
-  onlyFields(lesson, ['text', 'kind', 'importance']);
+  onlyFields(lesson, ['text', 'kind', 'importance', 'page_ref', 'ops']);
   const { owner, session, resident_id } = life;
   const who = { actor: actorOf({ id: owner }), key_id: owner, via: 'life', client: session.client, model: session.model };
+  const source = await lessonSource(row, result, lesson);
   const task = { id: null, resident_id, world_id: null, round: 0, life: {
-    action_id: row.action_id, verification: result.verification, source: result.source,
-    step: (row.seq + 1) / 2, title: titleOf(row.decision.source),
+    action_id: row.action_id, source: result.source, step: (row.seq + 1) / 2,
+    ...source, ...await proposeLedgerOps(tx.store, row, result, source, lesson),
   } };
   const { id, status } = await proposeLesson(tx, { task, who, input: lesson });
   return { id, status };

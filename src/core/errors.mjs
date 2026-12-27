@@ -14,6 +14,8 @@ const SEND_FILE = 'Save the JSON as a UTF-8 file and send that file, for example
 
 // What a person calls each request field. Fields missing here are shown by their API name.
 const FIELD_NAMES = {
+  book_ids: '館藏項目', documents: '固定教材', fetched_at: '取得日期', corpus_id: '固定教材',
+  groups: '分組', exposed: '提供教材', catalog: '目錄', page_ref: '閱讀頁面', ops: '信念與印象',
   instruction: '個人指示', instructions: '居民指示',
   description: '簡介', page: '頁碼', book_id: '館藏項目', query: '搜尋詞', reading_hint: '閱讀方向', search_scope: '搜尋範圍', resource_id: '學習入口',
   era: '名單', enabled: '可以活動', grant: '再給幾步', social: '參加留言板', web_sources: '公開網頁', research: '研究副本', condition: '取樣內容', snapshots: '取樣', learning: '副本學習',
@@ -104,6 +106,7 @@ const CATALOGUE = {
   step_conflict: { status: 409, zh: (d) => `${d.step < d.expected ? `這是第 ${d.step} 步的回答，那一步已經收過別的回答了。現在輪到第 ${d.expected} 步。` : '這一步和任務目前的進度對不上。'}請重新按「複製任務」，把新的內容貼給 AI。`, en: (d) => `Step ${d.step} does not match; the next step is ${d.expected}.`, fix: 'Call next to see the history, then continue from the next step.' },
   invalid_action: { status: 422, zh: (d) => d.zh, en: (d) => d.en, fix: (d) => d.fix ?? 'Pick one of the listed actions and copy the shape of its example.' },
   invalid_ruling: { status: 422, zh: (d) => d.zh, en: (d) => d.en, fix: 'Send { public, private, notes, flags } within the stated lengths.' },
+  host_conflict: { status: 403, zh: '這條連線已替居民做了決定，這回合請交給另一條連線或管理員主持。', en: 'This key already decided for a resident in this round.', fix: 'Leave this round to a separate host key or the admin.' },
   no_answer_found: { status: 422, zh: '在貼上的內容裡找不到答案。請確認整段都有複製到，或請 AI「只回一個 JSON 物件」後再貼一次。', en: 'No JSON object found.', fix: 'Send one JSON object.' },
   many_answers: { status: 422, zh: '回答裡有不只一個答案，不知道該用哪一個。請 AI 只回一個答案，再貼一次。', en: 'More than one answer found.', fix: 'Send one JSON object.' },
   prompt_pasted: { status: 422, zh: '貼上的內容裡有剛才複製給 AI 的那段話。請只複製 AI 的回答，再貼一次。AI 還沒回答的話，先把那段話貼給它。', en: 'This is the prompt itself, not an answer to it.', fix: 'Send one JSON object.' },
@@ -120,6 +123,8 @@ const CATALOGUE = {
   // Lessons, memory, residents
   no_resident: { status: 409, zh: '這件任務沒有指定居民，不能提出心得。', en: 'No resident is attached to this work, so there is nobody to learn a lesson.', fix: 'Send task_id for a task you handled for a resident.' },
   lesson_early: { status: 409, zh: '這件任務還沒交回，交回之後才能提出心得。', en: 'You have not handed this task back yet.', fix: 'Finish the task first, then send the lesson with its task_id.' },
+  round_unsettled: { status: 409, zh: '這一回合還沒結算，知道結果後才能提出心得。', en: 'This round has no settled result yet.', fix: 'Wait for settlement before reflecting. Do not poll.' },
+  reflection_closed: { status: 409, zh: '這件任務目前沒有等你回顧的結果。', en: 'No reflection is pending for this task.', fix: NEXT },
   too_many_lessons: { status: 409, zh: '同一件任務最多提出三條心得。', en: 'At most three lessons per task.', fix: `Keep the most useful ones. ${NEXT}` },
   lesson_reviewed: {
     status: 409, en: 'This lesson was already reviewed.', fix: NEXT,

@@ -81,7 +81,9 @@ async function takeShare(tx, { world, task: asked, share, sender, entry, batch }
   await batch.take(task, who);
   const outcome = await applyShare(tx, { world, task, answer, who, batch });
   if (outcome instanceof AeonError) return refusal(outcome);
-  return { accepted: true, replayed: false, answer, ...outcome, ...await takeLesson(tx, { task, lesson, who, done: outcome.done }) };
+  const proposal = { task, lesson, who, done: outcome.done };
+  const learning = isStepwise(task, world) ? await takeLesson(tx, proposal) : { proposal };
+  return { accepted: true, replayed: false, answer, ...outcome, ...learning };
 }
 
 // One who cannot be served leaves the others alone. A question about the text concerns the whole answer.
@@ -105,13 +107,19 @@ async function pasteForAll(ctx, id, { text, people, sender, said }) {
     if (tasks.some(({ status }) => status === 'open')) requireRunning(world);
     const batch = await readBatch(tx, world, names);
     const results = [];
+    const deferred = [];
     for (const [index, task] of tasks.entries()) {
       const place = { task_id: task.id, round: task.round, seat: task.seat, resident_id: task.resident_id, name: names[task.seat] };
       const share = { world, task, share: shares.get(task.seat), sender, entry: { ...people[index], written_from: said }, batch };
-      results.push({ ...place, ...await takeShare(tx, share).catch(unlessAsked) });
+      const { proposal, ...outcome } = await takeShare(tx, share).catch(unlessAsked);
+      const result = { ...place, ...outcome };
+      results.push(result);
+      if (proposal) deferred.push({ result, proposal });
     }
     const answered = results.filter(({ accepted, replayed }) => accepted && !replayed).map(({ task_id: taskId }) => taskId);
     if (templateById(world.template).meta.mode === 'rounds') await collectTogether(tx, world, { decisions: batch.decisions, answered });
+    // All new decisions in this batch see the same settlement. Replays already have their original receipts.
+    for (const { result, proposal } of deferred) Object.assign(result, await takeLesson(tx, proposal));
     return { world_id: id, round: tasks[0].round, results };
   });
 }

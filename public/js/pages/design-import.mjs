@@ -46,6 +46,14 @@ function groupRow([era, members]) {
   return h('p.small', null, h('strong', null, label, ' · '), names);
 }
 
+function catalogLine(item) {
+  const category = { shop: '商品', travel: '旅行', cloud: '雲端服務' };
+  const info = item.vendor
+    ? [item.vendor, item.label, category[item.category], item.base + ' 點', '額外費用 ' + item.fee + ' 點', '庫存 ' + item.stock, item.details]
+    : [item.name, item.description, item.price != null && item.price + ' 點', item.source && '資料來源為' + item.source];
+  return h('p.prose', null, [item.id, ...info].filter(Boolean).join(' · '));
+}
+
 function worldRow(world, templates) {
   const template = templates.find(({ id }) => id === world.template);
   const { people, parallelism, purpose, guidelines, config } = world;
@@ -53,6 +61,11 @@ function worldRow(world, templates) {
   const pace = template.mode === 'episode' ? '不分回合' : `最多 ${world.max_rounds} 回合 · ${WORLD_MODE[world.mode]}`;
   const fields = template.config.flatMap(({ key, label }) => {
     const value = config[key];
+    if (value == null) return [];
+    if (key === 'catalog') return [h('strong', null, label), ...value.map(catalogLine)];
+    if (key === 'topics') return h('p.prose', null, label, ' · ', value.join('、'));
+    if (key === 'discussion') return h('p.prose', null, value ? '可在下一回合看到公開推薦' : '各自作答');
+    if (key === 'citation_mode') return h('p.prose', null, value ? '要求引用' : '自願引用');
     if (typeof value === 'object') return Object.entries(value).map(([seat, role]) =>
       h('p.prose', null, people[Number(seat.slice(1)) - 1]?.name, ' · ', role));
     return h('p.prose', null, label, ' · ', value);

@@ -225,7 +225,7 @@ async function lifePacket(tx, life, person, sessionLeft, exploration) {
   const visible = opportunities(limitsOf(life));
   const read_counts = await seenBefore(tx.store, life, visible, board);
   const related = visible.notices.flatMap((n) => n.available).filter((id) => relatedInterest(life, id) > 0.15);
-  const items = recall(life, memory).map(({ kind, text, importance }) => ({ kind, text, importance }));
+  const items = recall(life, memory).map(({ id, kind, text, importance }) => ({ id, kind, text, importance }));
   return {
     status: 'ok', ...address(life), continuous: Boolean(life.continuous), remaining: life.remaining, session_remaining: sessionLeft,
     lease_until: life.lease_until, capabilities, web_sources: allowedPages, language: languageOf({ persona, core }),

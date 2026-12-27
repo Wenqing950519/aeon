@@ -3,7 +3,7 @@ import { sameValue } from './canonical.mjs';
 import { applyAction, applyRuling, applySteps, requireRunning } from './engine.mjs';
 import { AeonError } from './errors.mjs';
 import { findAnswer } from './find-answer.mjs';
-import { profileAt } from './identity.mjs';
+import { allowLearning, profileAt } from './identity.mjs';
 import { isObject, lengthOf, onlyFields, readInteger, readOption, readText, refuseGarbled } from './input.mjs';
 import { proposeLesson } from './lessons.mjs';
 import { isSameReport } from './outcome.mjs';
@@ -169,6 +169,11 @@ export async function takeLesson(tx, { task, lesson, who, done, isAgain = false 
   }
   try {
     refuseGarbled({ lesson });
+    // A submitted turn may still be waiting for other decisions, a host or manual settlement.
+    if (task.kind === 'turn' && !isStepwise(task, await tx.world(task.world_id)) && !tx.settled(task.world_id, task.round)) {
+      await allowLearning(tx.store, task.resident_id);
+      throw new AeonError('round_unsettled');
+    }
     return tellLesson(await proposeLesson(tx, { task, input: { text: lesson }, who }));
   } catch (error) {
     if (!(error instanceof AeonError)) throw error;

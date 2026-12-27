@@ -1,5 +1,6 @@
 // The lists of people in a backup, and the studies made from them. A deleted list need not exist to authenticate a world
 // created from it: the log is replayed, removals included. Only digests survive in the activity log.
+import { checkAudiences } from './backup-research.mjs';
 import { SAYS, ensure } from './backup-says.mjs';
 import { hashOf, sameValue } from './canonical.mjs';
 import { readProfile, sourceKind } from './eras.mjs';
@@ -109,7 +110,8 @@ function checkPlace(copy, seats, created) {
     valid(copy.world_id === row.world_id && id === copy.resident_id && sample === copy.snapshot_id);
   }
   const { condition, learning, comparison_id } = copy;
-  valid(sameValue(created.settings.research, { condition, learning, ...(comparison_id && { comparison_id }) }));
+  const { corpus_id, corpus_hash, exposed, ...research } = created.settings.research;
+  valid(sameValue(research, { condition, learning, ...(comparison_id && { comparison_id }) }));
 }
 
 // A copy is of a resident at the moment of a sample, or of somebody on a list.
@@ -133,6 +135,7 @@ async function checkStudies({ next, at, memo, most }) {
     next.list('seats', { where: { resident_id: { in: ids } } }), next.list('events', { where: { world_id: { in: places }, seq: 1 }, columns: ['world_id', 'data'] }), readLibraries(next, memo),
   ]);
   const created = new Map(begun.map(({ world_id: id, data }) => [id, data]));
+  await checkAudiences(next, [...created.values()]);
   const seatsOf = Map.groupBy(seats, ({ resident_id: id }) => id);
   for (const copy of copies) {
     const about = { person: people.get(copy.resident_id), sample: samples.get(copy.snapshot_id), sources, created: created.get(copy.world_id) };

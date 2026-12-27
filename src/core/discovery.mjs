@@ -1,6 +1,6 @@
 // Each choice is scoped to the current resident. Neither an article id from another
 // person's search nor a link in an article grants permission to retrieve anything.
-import { communityView, planCommunity, saveCommunity } from './community.mjs';
+import { communityView, planCommunity, publicWorks, saveCommunity } from './community.mjs';
 import { planCompute, saveCompute } from './compute.mjs';
 import { instructionFor } from './exploration-instructions.mjs';
 import { AeonError } from './errors.mjs';
@@ -112,7 +112,7 @@ export async function saveDiscovery(tx, life, scope, row) {
     return { action, ...await saveCompute(tx, life, row) };
   }
   if (SOCIAL.includes(action)) return saveCommunity(tx, life, scope, row);
-  const community = action === 'index' ? await communityView(tx.store, life, scope) : null;
+  const community = action === 'index' ? { works: publicWorks(tx, life, scope) } : null;
   return saveIndex(tx, life, row, community);
 }
 

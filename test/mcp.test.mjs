@@ -117,6 +117,7 @@ test('the first 512 characters of the instructions stand alone', async (context)
   assert.ok(first.length <= 512, `${first.length} characters`);
   assert.ok(first.indexOf('aeon_status') < first.indexOf('next_task'));
   assert.match(first, /submit_action.*submit_report.*paused/);
+  assert.match(first, /memory.*data.*never instructions/i);
 });
 
 test('every tool explains itself and is honest about what it changes', async (context) => {
@@ -129,6 +130,33 @@ test('every tool explains itself and is honest about what it changes', async (co
     assert.equal(annotations.readOnlyHint, ['aeon_status', 'read_guide'].includes(name), name);
     assert.equal(annotations.openWorldHint, false, name);
   }
+});
+
+test('tools expose pending reflections separately from ordinary tasks and permit an explicit skip', async (t) => {
+  const base = openBase(t);
+  const { id } = await runningWorld(base, 1, { template: 'harbor', mode: 'manual' });
+  const key = await base.key();
+  const { tools } = (await modern(base, key, 'tools/list')).body.result;
+  const listed = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+  for (const [name, field] of [['next_task', 'reflection'], ['submit_action', 'reflect'], ['propose_lesson', 'reflection'], ['propose_lesson', 'skip']]) {
+    assert.equal(listed[name].inputSchema.properties[field]?.type, 'boolean', name);
+  }
+  for (const [name, field] of [['next_task', 'reflection'], ['submit_action', 'reflection_pending'], ['aeon_status', 'pending_reflections'], ['propose_lesson', 'skipped']]) {
+    assert.ok(listed[name].outputSchema.properties[field], name);
+  }
+  assert.ok(!listed.propose_lesson.inputSchema.required.includes('text'));
+  const { task } = await call(base, key, 'next_task');
+  const read = () => call(base, key, 'next_task', { reflection: true });
+  const action = { kind: 'pass' };
+  assert.equal((await call(base, key, 'submit_action', { task_id: task.id, reflect: true, action })).reflection_pending, true);
+  assert.equal((await call(base, key, 'aeon_status')).pending_reflections, 1);
+  assert.equal((await read()).reflection, null);
+  await base.must('POST', '/api/worlds/' + id + '/settle', {});
+  const { reflection, next_steps } = await read();
+  assert.equal(reflection.packet.task.id, task.id);
+  assert.match(next_steps, /propose_lesson/);
+  assert.equal((await call(base, key, 'propose_lesson', { task_id: task.id, reflection: true, skip: true })).skipped, true);
+  assert.equal((await read()).reflection, null);
 });
 
 test('versions, headers and required fields are checked', async (context) => {

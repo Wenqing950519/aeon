@@ -13,6 +13,7 @@
 //   board(state, names, decisions)     { metrics, charts, tables, feed, ... } for the dashboard;
 //                                      decisions = [{ round, seat, action }] so far
 // Optional:
+//   readConfigField(config, field, seats)   validate a structured config entry (already decoded)
 //   wake(state)                        nobody is awake -> { state, how: 'sleep' | 'idle' }
 //   text(action)                       free text used by the repetition rule
 //   tellStep(step), refusedBecause(observation)      required in episode mode, in Chinese
@@ -23,10 +24,12 @@
 import { AeonError, mustFind } from '../core/errors.mjs';
 import { onlyFields, readInteger, readObject, readText } from '../core/input.mjs';
 import { template as freeform } from './freeform.mjs';
+import { template as geoEval } from './geo-eval.mjs';
 import { template as harbor } from './harbor.mjs';
 import { template as procurement } from './procurement.mjs';
+import { template as toolChoice } from './tool-choice.mjs';
 
-const TEMPLATES = new Map([harbor, procurement, freeform].map((template) => [template.meta.id, template]));
+const TEMPLATES = new Map([harbor, procurement, freeform, toolChoice, geoEval].map((template) => [template.meta.id, template]));
 
 export const templateById = (id) => mustFind(TEMPLATES.get(id), 'template');
 
@@ -43,12 +46,15 @@ const FIELD_READERS = {
   integer: (config, field) => readInteger(config, field.key, { min: field.min, max: field.max, fallback: field.default }),
   text: (config, field) => readText(config, field.key, { max: field.max, fallback: field.required ? undefined : field.default }),
   resident_text: readResidentTexts,
+  json: (config, field, seats, template) => template.readConfigField(config, field, seats),
 };
 
 // `seats` = [{ seat, resident_id }]. Reads the template's own settings, filling defaults.
 export function readConfig(template, config, seats) {
   onlyFields(config, template.meta.config.map((field) => field.key));
-  return Object.fromEntries(template.meta.config.map((field) => [field.key, FIELD_READERS[field.type](config, field, seats)]));
+  // Absent optional additions stay absent. Old worlds replay with exactly their original settings.
+  const fields = template.meta.config.filter((field) => field.required || field.default !== undefined || Object.hasOwn(config, field.key));
+  return Object.fromEntries(fields.map((field) => [field.key, FIELD_READERS[field.type](config, field, seats, template)]));
 }
 
 export function checkSeatCount(template, count) {

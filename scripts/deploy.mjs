@@ -10,6 +10,7 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CATCH_UP } from '../src/store/schema.mjs';
+import { upgradeSpaces } from './upgrade-spaces.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const wrangler = path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
@@ -74,8 +75,16 @@ function createDatabase() {
   console.log('資料庫建好了，編號已經寫進 wrangler.jsonc。');
 }
 
+function updateSpaces(now, options) {
+  upgradeSpaces((sql) => {
+    const { stdout } = run(['d1', 'execute', 'aeon', '--remote', '--yes', '--json', '--command', sql], { now });
+    return JSON.parse(stdout);
+  }, options);
+}
+
 function applyMigrations() {
   run(['d1', 'migrations', 'apply', 'aeon', '--remote'], { now: SAME_PROGRAM });
+  updateSpaces(SAME_PROGRAM);
   console.log('資料表是最新的。');
 }
 
@@ -110,7 +119,9 @@ function putSecrets({ renew }) {
 function deploy() {
   run(['deploy'], { now: '程式沒有換成，線上還是原本那一版，它在新的資料表上可以照常使用。修好原因之後，再執行同一行，做過的不會重做。' });
   console.log(`程式已經上線：https://${host}/`);
-  run(['d1', 'execute', 'aeon', '--remote', '--yes', '--command', CATCH_UP.join(';\n')], { now: '新的程式已經上線，只差補齊舊程式寫進去的資料。再執行同一行就會補上。' });
+  const now = '新的程式已經上線，只差補齊舊程式寫進去的資料。再執行同一行就會補上。';
+  run(['d1', 'execute', 'aeon', '--remote', '--yes', '--command', CATCH_UP.join(';\n')], { now });
+  updateSpaces(now, { includeOriginal: true });
   console.log('舊程式寫進去的資料也補齊了。');
 }
 
@@ -158,7 +169,7 @@ const AFTER = `馬上打開 https://${host}/ 完成第一次設定。設定好�
 
 const STEPS = [
   ['建立資料庫（只有第一次）', 'wrangler d1 create aeon', createDatabase],
-  ['建立或更新資料表', 'wrangler d1 migrations apply aeon --remote', applyMigrations],
+  ['建立或更新資料表，含已封存的紀元', 'wrangler d1 migrations apply aeon --remote\n   wrangler d1 execute aeon --remote', applyMigrations],
   ['產生兩個密鑰，直接交給 Cloudflare，不顯示在畫面上（已經有就略過）', SECRETS.map((name) => `wrangler secret put ${name}`).join('\n   '), putSecrets],
   ['放上程式與儀表板，再補齊舊程式寫進去的資料', 'wrangler deploy\n   wrangler d1 execute aeon --remote', deploy],
   ['檢查公開網址', `GET https://${host}/ 等 ${EXPECTED.length} 個位址`, check],
@@ -179,10 +190,14 @@ async function main(flags) {
   }
   if (!flags.has('--yes')) throw explain('這會更動線上的紀元。先用 --dry-run 看會做什麼，確定要執行再加上 --yes。');
   console.log(`開始之前：${BEFORE}`);
-  rememberPresent();
-  for (const [index, [title, , work]] of STEPS.entries()) {
-    console.log(`\n${index + 1}/${STEPS.length} ${title}`);
-    await work({ renew: flags.has('--new-secrets') });
+  try {
+    rememberPresent();
+    for (const [index, [title, , work]] of STEPS.entries()) {
+      console.log(`\n${index + 1}/${STEPS.length} ${title}`);
+      await work({ renew: flags.has('--new-secrets') });
+    }
+  } finally {
+    rmSync(path.join(root, '.wrangler', 'tmp'), { recursive: true, force: true });
   }
   console.log(`\n${AFTER}已經設定過就不用再做。`);
 }
@@ -192,6 +207,4 @@ try {
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
-} finally {
-  rmSync(path.join(root, '.wrangler', 'tmp'), { recursive: true, force: true });
 }

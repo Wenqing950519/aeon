@@ -10,6 +10,7 @@ import { WORLD_STATUS } from '../words.mjs';
 import { pagerRow, turnTo } from './paging.mjs';
 import { editResident } from './resident-form.mjs';
 import { copyNote, labTab } from './resident-lab.mjs';
+import { ledgerTab } from './resident-ledger.mjs';
 import { decidedLesson, lessonCard, lessonParts } from './resident-lessons.mjs';
 import { handoffs, lifeTab } from './resident-life.mjs';
 import { startExploration } from './life-start.mjs';
@@ -20,7 +21,7 @@ import { taskOutcome } from './task-words.mjs';
 const TEXT = {
   title: '居民', back: '所有居民', demo: '示範居民', retired: '已退休', edit: '修改資料', log: '他的活動紀錄',
   persona: '個性', core: '核心', coreNote: '只有管理員能改', role: '角色', values: '在意什麼', boundaries: '底線', unset: '沒有寫',
-  joined: '加入', review: '心得', automatic: '自動通過，可疑的等你審核', manual: '每一條都等你審核',
+  joined: '加入', review: '心得', automatic: '符合條件的自動通過。即時網頁、社群回覆與可疑內容等你審核。', manual: '每一條都等你審核',
   retire: '讓這位居民退休', retireTitle: (name) => `要讓${name}退休嗎？`, retireText: '退休後不能再加入世界或接任務，也不能復職。記憶和紀錄都會留著。', retireDone: '這位居民退休了。', busy: (name) => `「${name}」結束後才能退休。`,
   memory: '記憶', memoryUnit: (limit) => `/ ${limit} 條`, used: '用掉', left: '還能記', tasks: '任務', taskUnit: '件完成', taskNote: '最近 14 天', lessons: '心得', lessonUnit: '條待審',
   sections: '居民資料', versions: '記憶的變化', history: '經歷',
@@ -29,6 +30,7 @@ const TEXT = {
 };
 // What a tab needs beyond the resident. Only the open one is read.
 const PARTS = {
+  ledger: ({ api }, path) => api.get(path + '/ledger'),
   versions: ({ api, query: { from } }, path) => api.get(`${path}/versions`, { query: { from } }),
   lessons: async ({ api, query: { from, decided }, params: { id } }) => {
     const read = (status, start) => api.get('/lessons', { query: { resident: id, status, from: start } });
@@ -142,6 +144,7 @@ function draw(ctx, data) {
         { id: 'memory', label: TEXT.memory, count: memory.items.length, draw: () => memoryTab(ctx, view) },
         { id: 'versions', label: TEXT.versions, count: counts.versions, draw: whenRead('versions', (list) => versionsTab(ctx, view, list)) },
         { id: 'lessons', label: TEXT.lessons, count: counts.lessons.pending, draw: whenRead('lessons', (lists) => lessonsTab(ctx, view, lists)) },
+        { id: 'ledger', label: '信念與印象', draw: whenRead('ledger', ledgerTab) },
         { id: 'history', label: '世界經歷', draw: whenRead('history', (part) => historyTab(ctx, resident, part)) },
         ...research ? [] : [{ id: 'lab', label: '比較', draw: whenRead('lab', (part) => labTab(ctx, { ...data, ...part })) }],
       ],

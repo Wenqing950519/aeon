@@ -74,7 +74,8 @@ const BY_ADMIN = {
     const task = await taskFor(person);
     const { items } = await memoryOf(base, id);
     await base.must('POST', `/api/tasks/${task}/paste`, { text: JSON.stringify({ summary: '好了。', memory_items: [...items.map(({ text }) => ({ text })), { text: NEW }] }) });
-    return async () => said(await base.admin('POST', `/api/tasks/${task}/review`, { decision: 'use' }));
+    const { tidy } = await base.must('GET', `/api/tasks/${task}`);
+    return async () => said(await base.admin('POST', `/api/tasks/${task}/review`, { decision: 'use', expected_head_version: tidy.base }));
   },
 };
 
@@ -132,14 +133,16 @@ async function crowded(base, memories) {
 }
 
 async function copies(base, learning) {
-  const members = await people(base);
-  const ids = members.map(({ id }) => id);
-  const snapshots = {};
-  for (const id of ids) snapshots[id] = (await base.must('POST', `/api/residents/${id}/snapshots`, {})).snapshot.id;
-  const { world: { id: world } } = await base.must('POST', '/api/worlds', { name: '研究', template: 'harbor', residents: ids, research: { snapshots, condition: 'full', learning } });
-  await base.must('POST', `/api/worlds/${world}/start`, {});
-  const { people: seats } = await base.must('GET', `/api/worlds/${world}`);
-  return members.map((member, index) => ({ ...member, id: seats[index].resident_id, world }));
+  // Let each route settle its own round before proposing a lesson, even when the other routes do no task.
+  const subjects = [];
+  for (const { id, way } of await people(base)) {
+    const { snapshot } = await base.must('POST', `/api/residents/${id}/snapshots`, {});
+    const research = { snapshots: { [id]: snapshot.id }, condition: 'full', learning };
+    const { world, people: [seat] } = await base.must('POST', '/api/worlds', { name: '研究', template: 'harbor', residents: [id], research });
+    await base.must('POST', `/api/worlds/${world.id}/start`, {});
+    subjects.push({ base, way, id: seat.resident_id, world: world.id });
+  }
+  return subjects;
 }
 
 // admin, ai, pasted: what comes of it. An answer pasted for a copy that may not learn is taken without the lesson, and the

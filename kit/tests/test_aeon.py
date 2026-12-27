@@ -14,6 +14,46 @@ import aeon
 
 
 class AeonCommand(unittest.TestCase):
+    def test_a_reflection_waits_for_the_result_and_targets_its_original_task(self):
+        fake = self.serve(packets=[packet(), packet("tsk_2")], settled=False)
+        for task_id in ("tsk_1", "tsk_2"):
+            code, out, _ = self.run_command(fake.url, "act", '{"kind":"pass"}', "--reflect", "--task", task_id)
+            self.assertEqual(code, 0)
+            self.assertTrue(json.loads(out)["reflection_pending"])
+        self.assertIsNone(json.loads(self.run_command(fake.url, "next", "--reflection")[1])["reflection"])
+        fake.settled = True
+        for response in (["結果已確認。"], ["--skip"]):
+            review = json.loads(self.run_command(fake.url, "next", "--reflection")[1])["reflection"]
+            task_id = review["packet"]["task"]["id"]
+            self.assertEqual(self.run_command(fake.url, "lesson", "--reflection", "--task", task_id, *response)[0], 0)
+        self.assertEqual(fake.bodies("/agent/v1/lesson"), [
+            {"client": "aeon.py", "task_id": "tsk_1", "reflection": True, "text": "結果已確認。"},
+            {"client": "aeon.py", "task_id": "tsk_2", "reflection": True, "skip": True},
+        ])
+
+    def test_a_reflection_does_not_fall_back_to_the_last_task_or_erase_a_lesson(self):
+        fake = self.serve()
+        for args in (["--reflection", "--skip"], ["--skip"], ["--task", "tsk_1", "--reflection", "--skip", "text"], []):
+            self.assertEqual(self.run_command(fake.url, "lesson", *args)[0], aeon.REFUSED)
+        self.assertEqual(fake.bodies("/agent/v1/lesson"), [])
+
+    def test_an_older_connection_can_have_a_settled_result_but_no_new_task(self):
+        self.keep_in_a_new_folder()
+        fake = self.serve()
+        fake.invite("othercode", "aeon_other-key", name="另一條", packets=[packet("tsk_2")])
+        for code in (CODE, "othercode"):
+            self.run_command(fake.url, "connect", code, key="")
+        self.run_command("", "next", key="")
+        self.run_command("", "act", '{"kind":"pass"}', key="")
+        review = {"packet": packet(), "settlement": {"round": 1}}
+        with mock.patch.object(aeon, "call", side_effect=[(200, {"reflection": item, "task": None}) for item in (None, review)]):
+            self.assertEqual(json.loads(self.run_command("", "next", "--reflection", key="")[1])["reflection"], review)
+        with mock.patch.object(aeon, "call", return_value=(200, {"accepted": True})) as send:
+            self.run_command("", "lesson", "--reflection", "--task", "tsk_1", "已確認", key="")
+            self.assertEqual(send.call_args.args[1], KEY)
+            self.run_command("", "act", '{"kind":"pass"}', key="")
+            self.assertEqual(send.call_args.args[3]["task_id"], "tsk_2", "reading an older result must not redirect an action retry")
+
     def test_daily_commands_send_only_explicit_step_data(self):
         server = self.serve()
         for operation in ("life_next", "life_prepare", "life_commit", "life_yield"):

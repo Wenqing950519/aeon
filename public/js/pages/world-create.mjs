@@ -27,6 +27,8 @@ const TEXT = {
   freeze: '凍結記憶', freezeHelp: '居民從頭到尾用開始那一刻的記憶，新的心得不會影響這個世界。',
 };
 const EXAMPLE = {
+  tool_choice: '整理訪談紀錄時，居民會選能離線用的工具，還是能多人編輯的工具？',
+  geo_eval: '兩款背包的規格與點數相同，看大家推薦哪款、引用哪一份說明。',
   harbor: '三個人搶一批不夠分的貨，看誰先買、誰會先跟別人講好。',
   procurement: '預算剛好夠用，看他會先比價還是直接買，會不會超出預算。',
   freeform: '四個人要決定聚餐吃什麼，一回合一回合看最後怎麼談成。',
@@ -35,7 +37,9 @@ const FIRST_ROUNDS = 5;
 
 // What pressing the button does, told by the template.
 const settling = (mode) => (mode === 'manual' ? '大家都決定好之後，由你按結算' : '大家都決定好就看結果，接著下一回合');
+const evaluating = (people, { max_rounds: rounds, mode }) => `按下去就開始第一回合。${people}各自看到打亂順序的選項，${settling(mode)}，總共 ${rounds} 回合。`;
 const WILL = {
+  tool_choice: evaluating, geo_eval: evaluating,
   harbor: (people, { max_rounds: rounds, mode }) => `按下去就開始第一回合。${people}同時做決定，${settling(mode)}，總共 ${rounds} 回合。`,
   freeform: (people, { max_rounds: rounds }) => `按下去就開始第一回合。${people}說想做什麼，再由主持人決定發生了什麼事，總共 ${rounds} 回合。`,
   procurement: (people) => `按下去之後，${people}各自到模擬商店採購，用的是虛擬點數，做完就結束。`,
@@ -45,7 +49,8 @@ const BY_AI = '替居民做決定的是 AI，開好之後會告訴你怎麼讓�
 const choice = (title, text, example) => h('span.option', null, h('strong', null, title), h('span.small.soft', null, text), example && h('span.small.option-example', null, TEXT.like(example)));
 
 const today = () => new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric' }).format(new Date());
-const nameFor = (template) => `${template.name} ${today()}`;
+// Residents see the world name. Keep the default comparison question free of citation cues.
+const nameFor = (template) => `${template.id === 'geo_eval' ? '選項比較' : template.name} ${today()}`;
 const hasRounds = (template) => template.mode === 'rounds';
 
 function toRequest(template, values, study) {
@@ -131,7 +136,7 @@ export async function openCreateWorld(ctx) {
     fill(help, TEXT.residentsHelp(min, max, chosen.length));
     study.update(chosen, template);
     const [own, shared] = [template.config.filter(({ type }) => type === 'resident_text'), template.config.filter(({ type }) => type !== 'resident_text')];
-    fill(main, [...shared, ...chosen.length ? own : []].map((field) => configField(field, chosen, values)), hasRounds(template) && roundsField(values));
+    fill(main, [...shared, ...chosen.length ? own : []].map((field) => configField(field, chosen, values, template.id)), hasRounds(template) && roundsField(values));
     fill(more, hasRounds(template) && paceField(values));
     tellWhatHappens(values);
   }
@@ -190,7 +195,9 @@ export async function openCreateWorld(ctx) {
     }
     follow(name, names, nameFor(template));
     follow(purpose, purposes, template.purpose);
-    drawVarying(values());
+    const formValues = values();
+    if (target.name === 'template') delete formValues['config.question'];
+    drawVarying(formValues);
   });
   drawVarying({ template: templates[0].id, residents: first });
   form.querySelector('[name="template"]').focus(); // The first question, not the first text to type.

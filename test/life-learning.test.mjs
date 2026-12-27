@@ -124,6 +124,7 @@ test('automatic approval never promotes a web report or a reflection, even after
   assert.equal(refused.status, 422);
   const receipt = await successful(online.commit(check, web));
   assert.equal(receipt.lesson.status, 'pending');
+  assert.equal((await base.store.get('lessons', { id: receipt.lesson.id })).source.verification, 'reported_web');
   await successful(online.yieldLife(receipt));
   const b = await key('writer');
   const reflect = await successful(b.prepare(await successful(b.next()), 'think', undefined, { kind: 'reflect' }));

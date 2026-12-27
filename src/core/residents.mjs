@@ -135,6 +135,7 @@ function retire(tx, { id, updated_at: before }) {
   tx.update('residents', { id, status: 'active' }, { status: 'retired', updated_at: laterThan(before, tx.at) });
   releaseLife(tx, { resident_id: id });
   tx.updateAny('lives', { resident_id: id }, { enabled: false });
+  tx.updateAny('tasks', { resident_id: id, review: 'reflect' }, { review: null });
   tx.updateAny('tasks', { resident_id: id, status: { in: ['open', 'claimed'] } }, { status: 'cancelled', claimed_by: null, lease_until: null, updated_at: tx.at });
   tx.event(AEON_LOG, { kind: 'resident_retired', actor: ADMIN, data: { resident_id: id } });
 }

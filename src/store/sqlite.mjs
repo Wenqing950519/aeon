@@ -1,8 +1,9 @@
 // node:sqlite driver for the interface described in schema.mjs. The only Node-specific part of src/.
 import { DatabaseSync, backup } from 'node:sqlite';
+import { READING_BACKFILL } from './reading-migration.mjs';
 import { ADDED, ConflictError, DDL, DoubleError, FILL, SHAPE, StorageError, typeOf } from './schema.mjs';
 import { WRITE, countRows, countsBy, decodeRow, readCounts, selectRows, takeRows } from './sql.mjs';
-import { directory } from './spaces.mjs';
+import { directory, upgradeResearch } from './spaces.mjs';
 import { TWINS, clearing } from './twins.mjs';
 
 // What SQLite says when it is not about the data but about the place it is in. The last eight bits name the kind.
@@ -37,6 +38,11 @@ function prepareFile(db, beforeUpdate) {
     if (FILL[`${table}.${column}`]) db.exec(FILL[`${table}.${column}`]);
   }
   for (const statement of DDL) db.exec(statement);
+  for (const statement of READING_BACKFILL) db.exec(statement);
+  const children = db.prepare("SELECT id FROM spaces WHERE id <> 'legacy'").all();
+  for (const { id } of children) {
+    for (const statement of upgradeResearch(id)) db.exec(statement);
+  }
   db.exec(`PRAGMA user_version = ${SHAPE}`);
   db.exec('COMMIT');
 }

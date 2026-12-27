@@ -2,7 +2,7 @@
 // MCP or any other transport can expose the same operations with the same answers.
 import { pauseWhenUnattended, raiseAlert } from './alerts.mjs';
 import { canonical, sameValue } from './canonical.mjs';
-import { applyAction, applyRuling, leaseUntil, requireRunning } from './engine.mjs';
+import { applyAction, applyRuling, judgesItself, leaseUntil, requireRunning } from './engine.mjs';
 import { AeonError, readable } from './errors.mjs';
 import { sessionFor } from './exploration.mjs';
 import { dailySpace } from './spaces.mjs';
@@ -17,6 +17,7 @@ import { lifePrepare } from './life-prepare.mjs';
 import { isSameReport } from './outcome.mjs';
 import { canJoinWorld, isWorldFull } from './parallelism.mjs';
 import { basisNow, buildPacket } from './packet.mjs';
+import { awaitingReflection, checkReflection, nextReflection } from './reflection.mjs';
 import { noteVisit } from './rhythm.mjs';
 import { forPeople, namesOf } from './seats.mjs';
 import { readAeonState, readOptions, readRuleSwitches, requireAeonActive } from './settings.mjs';
@@ -104,8 +105,8 @@ async function outlook(store, key) {
   const worlds = new Map((await store.list('worlds', { columns: ['id', 'name', 'status', 'limits'] })).map((world) => [world.id, world]));
   const note = (world) => { if (world?.status === 'paused') paused.set(world.id, { id: world.id, name: world.name }); };
   note(worlds.get(key.world_id));
-  for (const task of await store.list('tasks', { where: { status: 'open' }, columns: ['kind', 'world_id', 'resident_id'] })) {
-    if (!keyCovers(key, task)) continue;
+  for (const task of await store.list('tasks', { where: { status: 'open' }, columns: ['kind', 'world_id', 'resident_id', 'round'] })) {
+    if (!keyCovers(key, task) || await judgesItself(store, task, key.id)) continue;
     const world = worlds.get(task.world_id);
     note(world);
     if (world && isWorldFull(world, held.get(world.id) ?? 0)) continue;
@@ -154,10 +155,12 @@ function adviseStatus({ paused, held, waiting, pausedWorlds, nothing }) {
 async function status(ctx, key) {
   const { store } = ctx;
   const { paused } = await readAeonState(store);
-  const held = isLifeKey(key) ? null : await heldBy(store, key);
+  const current = isLifeKey(key) ? null : await heldBy(store, key);
+  const held = await judgesItself(store, current, key.id) ? null : current;
   const { waiting, pausedWorlds } = await outlook(store, key);
   const { name, name_en: nameEn } = await readOptions(store);
   const daily = isLifeKey(key) ? await lifeAvailability(ctx, key, paused) : null;
+  const reflections = daily ? 0 : await store.count('tasks', awaitingReflection(key));
   await noteVisit(ctx, key, { offered: isOffered({ paused, waiting, life: daily?.life }) });
   return {
     aeon: { name, name_en: nameEn, paused },
@@ -165,6 +168,7 @@ async function status(ctx, key) {
     current_task: held ? { id: held.id, kind: held.kind, title: held.title, lease_until: held.lease_until } : null,
     waiting,
     paused_worlds: pausedWorlds,
+    ...(reflections && { pending_reflections: reflections }),
     ...daily ?? { next_steps: adviseStatus({ paused, held, waiting, pausedWorlds, nothing: await nothingNow(store, key) }) },
   };
 }
@@ -187,17 +191,27 @@ const PACKET_STEPS = {
 async function pickTask(tx, key) {
   const unavailable = new Set();
   for (const task of await tx.store.list('tasks', { where: { status: 'open' } })) {
-    if (unavailable.has(task.world_id) || !keyCovers(key, task)) continue;
+    if (unavailable.has(task.world_id) || !keyCovers(key, task) || await judgesItself(tx.store, task, key.id)) continue;
     if (!task.world_id || await canJoinWorld(tx, await tx.world(task.world_id))) return task;
     unavailable.add(task.world_id);
   }
   return null;
 }
 
+// A lease from before host separation must go back to the queue without waiting for expiry.
+function returnHost(tx, task) {
+  tx.update('tasks', { id: task.id, status: 'claimed', claimed_by: task.claimed_by },
+    { status: 'open', claimed_by: null, lease_until: null, updated_at: tx.at });
+}
+
 async function claim(tx, key) {
   await requireAeonActive(tx);
   await requireKey(tx, key);
-  const held = await heldBy(tx.store, key);
+  let held = await heldBy(tx.store, key);
+  if (await judgesItself(tx.store, held, key.id)) {
+    returnHost(tx, held);
+    held = null;
+  }
   const task = held ?? await pickTask(tx, key);
   if (!task) {
     if (key.world_id) await activeWorld(tx, { world_id: key.world_id });
@@ -211,7 +225,17 @@ async function claim(tx, key) {
   return task.id;
 }
 
-async function next(ctx, key) {
+async function next(ctx, key, input = {}) {
+  if (readFlag(input, 'reflection')) {
+    return transact(ctx, async (tx) => {
+      await requireAeonActive(tx);
+      await requireKey(tx, key);
+      const reflection = await nextReflection(tx, key);
+      return { task: null, reflection, next_steps: reflection
+        ? 'Reflect only on the supplied result. Call lesson with reflection=true, task_id and text or skip=true.'
+        : 'No result is ready. Do not poll.' };
+    });
+  }
   const id = await transact(ctx, (tx) => claim(tx, key));
   if (!id) return { task: null, next_steps: await nothingNow(ctx.store, key) };
   const task = await ctx.store.get('tasks', { id });
@@ -219,12 +243,14 @@ async function next(ctx, key) {
   return { ...packet, submit: SUBMIT[task.kind](task, packet), next_steps: PACKET_STEPS[task.kind] };
 }
 
-function actReceipt(task, { step, observation, done, ended }, replayed) {
+function actReceipt(task, { step, observation, done, ended, reflect }, replayed) {
   const reached = ended === 'step_limit' ? 'You reached the step limit, so this task is closed. ' : '';
+  const timing = step ? 'If' : 'After settlement, if';
   return {
     accepted: true, replayed, task_id: task.id, done,
+    ...((reflect || task.review === 'reflect') && { reflection_pending: true }),
     ...(step ? { step, observation } : {}),
-    next_steps: done ? `${reached}Recorded. If this resident learned something worth keeping, send it with lesson and task_id ${task.id}. ${CALL_NEXT}` : `Read the observation, then send your next action with act and "step": ${step + 1}.`,
+    next_steps: done ? `${reached}Recorded. ${timing} this resident learned something worth keeping, send it with lesson and task_id ${task.id}. ${CALL_NEXT}` : `Read the observation, then send your next action with act and "step": ${step + 1}.`,
   };
 }
 
@@ -253,7 +279,7 @@ async function act(ctx, key, input) {
   const action = readObject(input, 'action');
   const step = input.step === undefined ? null : readInteger(input, 'step', { min: 1, max: 1000 });
   if (canonical(action).length > MAX_ACTION) throw new AeonError('too_large');
-  const who = whoIs(key, input);
+  const who = { ...whoIs(key, input), reflect: readFlag(input, 'reflect') };
   return transact(ctx, async (tx) => {
     const task = await reachTask(tx, key, id);
     if (task instanceof AeonError) return task;
@@ -286,6 +312,7 @@ async function report(ctx, key, input) {
       if (isSame) return receipt(true);
       throw new AeonError('already_submitted');
     }
+    if (task.claimed_by !== key.id && await judgesItself(tx.store, task, key.id)) throw new AeonError('host_conflict');
     requireHold(key, task);
     if (task.kind === 'assignment') {
       await applyReport(tx, { task, report: sent, who });
@@ -293,6 +320,10 @@ async function report(ctx, key, input) {
     }
     requireRunning(world);
     const outcome = await applyRuling(tx, { world, task, ruling: sent, who });
+    if (outcome.code === 'host_conflict') {
+      returnHost(tx, task);
+      return outcome;
+    }
     return outcome instanceof AeonError ? countInvalid(tx, { key, task, error: outcome }) : receipt(false);
   });
 }
@@ -301,7 +332,7 @@ async function report(ctx, key, input) {
 // learned from it: a task given up or timed out will be done by somebody else.
 async function finishedTask(tx, key, input) {
   await requireAeonActive(tx);
-  const id = readText(input, 'task_id', { max: 40, fallback: null });
+  const id = readText(input, 'task_id', { max: 40, fallback: input.reflection === true ? undefined : null });
   const mine = { last_key: key.id, done_by: key.id, status: 'done' };
   const [last] = id ? [] : await tx.store.list('tasks', { where: mine, order: '-updated_at', limit: 1 });
   if (!id && !last) throw new AeonError(await heldBy(tx.store, key) ? 'lesson_early' : 'no_resident');
@@ -316,6 +347,11 @@ async function finishedTask(tx, key, input) {
 const lesson = (ctx, key, input) => transact(ctx, async (tx) => {
   const task = await finishedTask(tx, key, input);
   if (task instanceof AeonError) return task;
+  const skip = readFlag(input, 'skip');
+  const reflection = readFlag(input, 'reflection');
+  if (skip && (!reflection || input.text !== undefined)) throw new AeonError('reflection_closed');
+  await checkReflection(tx, task, skip);
+  if (skip) return { accepted: true, skipped: true, replayed: task.review === 'skipped_reflection', task_id: task.id, next_steps: CALL_NEXT };
   const { id, status: state, replayed = false } = await proposeLesson(tx, { task, input, who: whoIs(key, input) });
   const outcome = { approved: 'Added to this resident\'s memory.', rejected: 'The admin already turned this one down.' }[state] ?? 'Saved for the admin to review.';
   return { accepted: true, replayed, lesson_id: id, status: state, next_steps: `${outcome} ${CALL_NEXT}` };

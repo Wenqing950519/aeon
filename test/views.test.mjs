@@ -20,8 +20,9 @@ test('a task carries the packet the AI receives, and keeps it once answered', as
   const done = await read(received.task.id);
   assert.deepEqual([done.packet, done.task.result], [packet, { action: { kind: 'pass' } }]);
 
-  const { body: hosting } = await base.agent(key, 'next');
-  await base.agent(key, 'report', { task_id: hosting.task.id, report: { public: '安靜。' } });
+  const host = await base.key({ type: 'host' });
+  const { body: hosting } = await base.agent(host, 'next');
+  await base.agent(host, 'report', { task_id: hosting.task.id, report: { public: '安靜。' } });
   assert.deepEqual((await read(hosting.task.id)).packet.view.intents[0].intent, { kind: 'pass' });
   const { tasks } = await base.must('GET', '/api/tasks');
   assert.ok(tasks.every((task) => task.packet === undefined && task.result?.packet === undefined));

@@ -94,7 +94,7 @@ function draw(ctx, data) {
   const { overview: { counts }, lab } = data;
   return pageFrame({
     title: TEXT.title,
-    actions: [button(TEXT.openWorld, { icon: 'add', href: '#/worlds?new=1' }), compareButton(ctx)],
+    actions: [button(TEXT.openWorld, { icon: 'add', href: '#/worlds?new=1' }), button('分組實驗', { icon: 'chart', href: '#/experiments' }), compareButton(ctx)],
     body: h('div.overview', null,
       h('p.overview-what.soft', null, TEXT.what),
       comparisonsPanel(lab, { hasResidents: counts.residents > 0 }),

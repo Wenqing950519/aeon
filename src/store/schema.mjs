@@ -44,6 +44,20 @@ const TEXT = 'TEXT NOT NULL';
 const OPTIONAL = 'TEXT';
 const INTEGER = 'INTEGER NOT NULL';
 
+const entry = { id: ID, resident_id: TEXT, subject: TEXT, value: 'JSON', created_at: TEXT };
+const RESEARCH = {
+  library_books: { id: ID, value: 'JSON', archived_at: OPTIONAL },
+  library_pages: { id: ID, book_id: TEXT, page: INTEGER, text: TEXT },
+  library_marks: { id: ID, book_id: TEXT, resident_id: TEXT, page: INTEGER, at: TEXT },
+  works: { id: ID, resident_id: TEXT, value: 'JSON' },
+  corpora: { id: ID, corpus_hash: TEXT, value: 'JSON', created_at: TEXT },
+  corpus_pages: { id: ID, corpus_id: TEXT, book_id: TEXT, page: INTEGER, text: TEXT },
+  resident_beliefs: entry,
+  entity_impressions: entry,
+  social_relations: entry,
+  experiments: { id: ID, value: 'JSON', created_at: TEXT },
+};
+
 // JSON columns are stored as text and BOOL columns as 0 or 1; drivers convert both ways. Every table comes after the ones
 // its rows point at: a backup is written and read in this order.
 export const TABLES = {
@@ -124,6 +138,7 @@ export const TABLES = {
   changes: { id: ID, stamp: TEXT },
   // A backup on its way back, and how far it has come. There is one at a time. turn: goes up with every step.
   restoring: { id: ID, turn: INTEGER, at: TEXT, state: 'JSON' },
+  ...RESEARCH,
 };
 
 // These belong to the present, and are in no backup and no copy: the keys that are out there, how far each connection has
@@ -196,8 +211,24 @@ const createTable = ([name, columns]) => {
 const appendOnly = (table) =>
   `CREATE TRIGGER IF NOT EXISTS ${table}_append_only BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT, '${table} is append only'); END`;
 
+export const RESEARCH_DDL = [
+  ...Object.entries(RESEARCH).map(createTable),
+  'CREATE INDEX IF NOT EXISTS shelf_archive ON library_books(archived_at)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS page_position ON library_pages(book_id, page)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS reader_mark ON library_marks(resident_id, book_id)',
+  'CREATE INDEX IF NOT EXISTS book_marks ON library_marks(book_id)',
+  'CREATE INDEX IF NOT EXISTS work_owner ON works(resident_id)',
+  'CREATE INDEX IF NOT EXISTS corpus_digest ON corpora(corpus_hash)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS corpus_position ON corpus_pages(corpus_id, book_id, page)',
+  'CREATE INDEX IF NOT EXISTS belief_history ON resident_beliefs(resident_id, subject, created_at)',
+  'CREATE INDEX IF NOT EXISTS impression_history ON entity_impressions(resident_id, subject, created_at)',
+  'CREATE INDEX IF NOT EXISTS relation_history ON social_relations(resident_id, subject, created_at)',
+  'CREATE INDEX IF NOT EXISTS experiment_date ON experiments(created_at)',
+];
+
 export const DATA_DDL = [
-  ...Object.entries(TABLES).map(createTable),
+  ...Object.entries(TABLES).filter(([name]) => !Object.hasOwn(RESEARCH, name)).map(createTable),
+  ...RESEARCH_DDL,
   'CREATE UNIQUE INDEX IF NOT EXISTS era_name ON eras(name)',
   'CREATE UNIQUE INDEX IF NOT EXISTS cast_position ON cast_profiles(era_id, ordinal)',
   'CREATE UNIQUE INDEX IF NOT EXISTS blank_position ON blank_seats(era_id, ordinal)',

@@ -1,7 +1,7 @@
 // The server decides which part of a backup it needs and when the whole backup is ready.
 const PATH = '/aeon/restore';
 const HEAD = 64 * 1024;
-const IN_LINES = /^\{"format":"aeon-backup-5","exported_at":"[^"]*","tables":\{\n/;
+const IN_LINES = /^\{"format":"aeon-backup-[56]","exported_at":"[^"]*","tables":\{\n/;
 const BACKUP = /"format"\s*:\s*"aeon-backup-\d+"/;
 const PASSING = new Set(['unreachable', 'unreadable', 'busy', 'internal']);
 const WAITS = [1000, 2000, 4000, 8000, 15_000];

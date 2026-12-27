@@ -73,7 +73,7 @@ const remember = async ({ must, someone }, text = '先記一條。') => (await m
 const lessonOf = async ({ must }) => (await must('GET', '/api/lessons?status=pending')).lessons[0];
 const assign = async ({ must, someone }) => (await must('POST', '/api/tasks', { title: '整理', brief: '整理一下。', resident_id: someone })).task.id;
 const letLive = ({ must, someone }) => must('POST', '/api/life', { residents: [someone], enabled: true, grant: 3 });
-const report = (say) => JSON.stringify({ summary: say('報告摘要'), content: say('報告內容'), memory_items: [{ text: say('整理後的記憶') }] });
+const report = (say) => JSON.stringify({ summary: say('報告摘要'), content: say('報告內容'), lesson: say('心得'), memory_items: [{ text: say('整理後的記憶') }] });
 
 async function finishAll({ must, harbor, freeform }) {
   for (const id of [harbor, freeform]) await must('POST', `/api/worlds/${id}/finish`, {});
@@ -100,7 +100,7 @@ const STAYS = [
   ['POST /api/tasks/:id/paste', async (s) => {
     await openRound(s);
     const [{ id }] = await turnsOf(s);
-    const text = JSON.stringify({ kind: 'intent', do: s.say('行動'), say: s.say('話'), lesson: s.say('心得') });
+    const text = JSON.stringify({ kind: 'intent', do: s.say('行動'), say: s.say('話') });
     return { id, body: { text, ai_label: s.say('聊天 AI 的名稱') }, optional: ['step', 'memory_version', 'profile_version', 'take', 'written_from'], stays: [s.freeform, 'paste'] };
   }],
   ['POST /api/tasks/:id/paste', async (s) => ({
@@ -148,7 +148,8 @@ const STAYS = [
   ...['use', 'drop'].map((decision) => ['POST /api/tasks/:id/review', async (s) => {
     const id = await assign(s);
     await s.must('POST', `/api/tasks/${id}/paste`, { text: report(s.say) });
-    return { id, body: { decision, base: (await s.must('GET', `/api/residents/${s.someone}`)).memory.id, from_list: [], keep: [] }, stays: [s.someone, 'task'] };
+    const { base } = (await s.must('GET', `/api/tasks/${id}`)).tidy;
+    return { id, body: { decision, base, expected_head_version: base, from_list: [], keep: [] }, stays: [s.someone, 'task'] };
   }]),
   ['POST /api/designs/import', async (s) => {
     const { resident: { name: resident } } = await s.must('GET', `/api/residents/${s.someone}`);
@@ -159,7 +160,11 @@ const STAYS = [
     body: { name: s.say('世界名稱'), purpose: s.say('目的'), guidelines: s.say('守則'), template: 'freeform', residents: [s.someone], config: { setting: s.say('情境'), roles: { [s.someone]: s.say('扮演的角色') } }, mode: 'auto', max_rounds: 2, parallelism: 1, seed: 3, freeze_memory: false },
     optional: ['research'], stays: [s.someone, 'world'],
   })],
-  ['POST /api/residents/:id/snapshots', (s) => ({ id: s.someone, body: {}, optional: ['revision', 'memory_version', 'profile_version'], stays: [s.someone, 'sample'] })],
+  ['POST /api/residents/:id/snapshots', (s) => ({ id: s.someone, body: {}, optional: ['revision', 'memory_version', 'profile_version', 'corpus_id'], stays: [s.someone, 'sample'] })],
+  ['POST /api/experiments', (s) => ({
+    body: { name: s.say('對照'), template: 'harbor', design: 'isolated', groups: ['甲', '乙'].map((name) => ({ name, residents: [s.someone], exposed: false })) },
+    optional: ['seed', 'corpus_id', 'snapshots', 'config', 'purpose', 'guidelines', 'max_rounds', 'parallelism'], stays: [s.someone, 'sample'],
+  })],
   ['POST /api/residents/:id/comparisons', async (s) => {
     const { snapshot } = await s.must('POST', `/api/residents/${s.someone}/snapshots`, {});
     return { id: s.someone, body: { snapshot_id: snapshot.id, name: s.say('實驗名稱'), seed: 5, config: { goal: s.say('實驗目標') } }, optional: ['config.budget', 'config.price_uplift', 'config.max_steps'], stays: [s.someone, 'sample'] };
@@ -229,6 +234,7 @@ const LOOKS = [
 
 const ELSEWHERE = {
   'the shared daily library is independent of the sample population': ['POST /api/library', 'POST /api/library/:id/archive'],
+  'frozen reading contains no references to a resident': ['POST /api/corpora'],
   'a timed daily connection': ['POST /api/explorations', 'POST /api/explorations/:id/renew', 'POST /api/explorations/:id/wrap', 'POST /api/explorations/:id/stop'],
   'the research space and its independent population': ['POST /api/spaces', 'PATCH /api/spaces/:id', 'POST /api/space-people'],
   'the account': ['POST /api/admin/setup', 'POST /api/admin/login', 'POST /api/admin/logout', 'POST /api/admin/password'],

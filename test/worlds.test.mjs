@@ -148,7 +148,7 @@ test('the admin can host, naming residents by id', async (context) => {
   assert.deepEqual([after.round, after.state.outcomes.s02[0].text], [2, '你聽到腳步聲。']);
 });
 
-test('a key that rules on its own decisions is allowed and noted, others are not marked', async (context) => {
+test('a resident decision excludes the same key from hosting only that round and world', async (context) => {
   const base = openBase(context);
   const { id } = await runningWorld(base, 1, ROOM);
   const rule = async (key) => {
@@ -158,15 +158,55 @@ test('a key that rules on its own decisions is allowed and noted, others are not
   };
   const everything = await base.key();
   const { body: { task } } = await base.agent(everything, 'next');
-  await base.agent(everything, 'act', { task_id: task.id, action: { kind: 'pass' } });
+  const submitted = await base.agent(everything, 'act', { task_id: task.id, action: { kind: 'pass' }, next: true });
+  assert.equal(submitted.body.accepted, true);
+  assert.deepEqual(submitted.body.next, { task: null });
+  assert.equal((await base.agent(everything, 'status')).body.waiting.host, 0);
+  const blocked = await base.agent(everything, 'next');
+  assert.equal(blocked.body.task, null);
+  assert.equal(blocked.body.view, undefined);
+  const host = await base.store.get('tasks', { world_id: id, kind: 'host' });
+  const denied = await base.agent(everything, 'report', { task_id: host.id, report: { public: '自己決定。' } });
+  assert.deepEqual([denied.status, denied.body.error.code], [403, 'host_conflict']);
+  assert.equal((await world(base, id)).round_status, 'hosting');
+  assert.equal(await base.store.count('events', { world_id: id, kind: 'ruling' }), 0);
+  const other = await runningWorld(base, 1, { ...ROOM, name: '另一個車站', max_rounds: 1 });
+  await answerAll(base, other.id, { kind: 'pass' });
+  assert.equal((await base.agent(everything, 'status')).body.waiting.host, 1);
   await rule(everything);
+  assert.equal((await world(base, other.id)).status, 'limit_reached');
+  await rule(await base.key({ type: 'host', world_id: id }));
   await answerAll(base, id, { kind: 'pass' });
   await rule(everything);
   await answerAll(base, id, { kind: 'pass' });
   await base.must('POST', `/api/worlds/${id}/host`, { public: '管理員主持。' });
   const { rulings } = await base.must('GET', `/api/worlds/${id}`);
-  assert.deepEqual(rulings.map((row) => [row.round, row.via, row.same_key_as_residents]), [[1, 'ai', true], [2, 'ai', false], [3, 'admin', false]]);
-  assert.equal(await base.store.count('alerts', { status: 'open' }), 0);
+  assert.deepEqual(rulings.map((row) => [row.round, row.via, row.same_key_as_residents]), [[1, 'ai', false], [2, 'ai', false], [3, 'admin', false]]);
+  assert.equal(await base.store.count('alerts', { world_id: id, status: 'open' }), 0);
+});
+
+test('a conflicting host lease from an older version cannot be renewed or used', async (context) => {
+  const base = openBase(context);
+  const { id } = await runningWorld(base, 1, { ...ROOM, research: { condition: 'full' } });
+  const key = await base.key({ type: 'world', world_id: id });
+  const { body: { task } } = await base.agent(key, 'next');
+  await base.agent(key, 'act', { task_id: task.id, action: { kind: 'pass' } });
+  const { done_by } = await base.store.get('tasks', { id: task.id });
+  const host = await base.store.get('tasks', { world_id: id, kind: 'host' });
+  const hold = () => base.store.commit([{ op: 'update', table: 'tasks', where: { id: host.id }, patch: {
+    status: 'claimed', claimed_by: done_by, lease_until: task.lease_until,
+  } }]);
+  await hold();
+  assert.equal((await base.agent(key, 'status')).body.current_task, null);
+  assert.equal((await base.agent(key, 'next')).body.task, null);
+  assert.equal((await base.store.get('tasks', { id: host.id })).status, 'open');
+  await hold();
+  const denied = await base.agent(key, 'report', { task_id: host.id, report: { public: '自行裁決。' } });
+  assert.equal(denied.status, 403);
+  assert.equal((await base.agent(await base.key({ type: 'host' }), 'next')).body.task, null);
+  const separate = await base.key({ type: 'host', world_id: id });
+  assert.equal((await base.agent(separate, 'next')).body.task.id, host.id);
+  assert.equal((await base.agent(separate, 'report', { task_id: host.id, report: { public: '安靜。' } })).status, 200);
 });
 
 test('worlds are checked before they are created', async (context) => {

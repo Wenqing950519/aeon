@@ -17,10 +17,12 @@ test('every kind of task shows exactly what the AI received, whatever happened s
   await base.must('POST', '/api/tasks', { title: '給某位居民', brief: '把重點整理成三句話。'.repeat(30), resident_id: reader });
   await base.must('POST', '/api/tasks', { title: '不給特定的人', brief: '列出三個地點。'.repeat(40) });
   await runningWorld(base, 2, { template: 'freeform', config: { setting: '停電的車站。'.repeat(40) }, guidelines: GUIDELINES });
-  const key = await base.key();
+  const participant = await base.key();
+  const host = await base.key({ type: 'host' });
   const received = {};
   const answers = { turn: { action: { kind: 'pass' } }, host: { report: { public: '安靜。' } }, assignment: { report: { summary: '好了' } } };
   while (Object.keys(received).length < 5) {
+    const key = Object.keys(received).length === 4 ? host : participant;
     const { body } = await base.agent(key, 'next');
     received[body.task.id] = body;
     const { action, report } = answers[body.task.kind];

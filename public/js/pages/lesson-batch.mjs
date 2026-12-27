@@ -4,7 +4,7 @@ import { pickField, readForm } from '../forms.mjs';
 import { openOverlay, toast } from '../overlay.mjs';
 import { formatNumber, h } from '../ui.mjs';
 import { MEMORY_KIND } from '../words.mjs';
-import { authorOf } from './resident-lessons.mjs';
+import { authorOf, lessonChanges } from './resident-lessons.mjs';
 
 const TEXT = {
   open: (count) => `一次看過這 ${formatNumber(count)} 條`,
@@ -18,8 +18,11 @@ const TEXT = {
   leftTitle: (done, left) => (done ? `同意了 ${formatNumber(done)} 條，還有 ${formatNumber(left)} 條留著` : `這 ${formatNumber(left)} 條還沒有寫進記憶`), seen: '知道了',
 };
 
-const sentence = ({ text, kind, importance, resident_name: name, resident_color: color, research }) => h('div.stack', null,
-  h('span', null, text), h('span.row.small.quiet', null, authorOf({ name, color, research }), TEXT.kind(kind, importance)));
+function sentence(lesson) {
+  const { text, kind, importance, resident_name: name, resident_color: color, research } = lesson;
+  return h('div.stack', null, h('span', null, text), lessonChanges(lesson),
+    h('span.row.small.quiet', null, authorOf({ name, color, research }), TEXT.kind(kind, importance)));
+}
 
 // The ones this can be used for: nothing suspicious, and somebody who can still remember it.
 const suitable = (lessons) => lessons.filter(({ flags, resident_status: status }) => !flags.length && status !== 'retired');

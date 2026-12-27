@@ -36,8 +36,8 @@ function option(action, fields, optional = {}) {
 }
 
 const LOCAL = [
-  option('index', { query: text('Offline query or private work id.', 120) }),
-  option('library', { book_id: text('Id of a reading book in discovery.library.books.', 64) }, {
+  option('index', { query: text('Offline query for passages and works, or a private work id.', 120) }),
+  option('library', { book_id: text('Reading id from discovery.library.books. Read material.text first. For a lesson, copy material.page_ref into result.lesson.page_ref.', 64) }, {
     page: { ...page, description: 'Omit to continue from the private bookmark or start at page 1.' },
   }),
   option('note', { title: title(80), text: text('Private working note for this resident. Record actual observations, evidence and limits.', 1200) }),
@@ -107,7 +107,7 @@ export const DISCOVERY = {
     tools: { type: 'array', items: { type: 'string' } },
     results: { type: 'array', items: { type: 'object' }, description: 'Search references for a separate open step. Results of kind bibliography are metadata only and cannot be opened.' },
     history: { type: 'array', items: { type: 'object' }, description: 'Recent activity for this resident.' },
-    index: { type: 'object', description: 'Offline material and personal work.' },
+    index: { type: 'object', description: 'Offline material and recent work. Use an index query to find older works and library passages.' },
     library: LIBRARY,
     cooldowns: { type: 'array', items: { type: 'string' }, description: 'Temporarily busy services: pages (web), bibliography (crossref), wiki. Do not retry while busy.' },
     instruction: text('This resident’s optional exploration direction. An empty string leaves the resident free to explore.'),

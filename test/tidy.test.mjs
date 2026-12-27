@@ -24,11 +24,33 @@ async function begin(context, words = ['先看價錢', '要看總價']) {
     await answer(taskId, { memory_items: items });
     return taskId;
   };
-  const review = (taskId, decision, more) => base.admin('POST', `/api/tasks/${taskId}/review`, { decision, ...more });
+  const review = async (taskId, decision, more = {}) => {
+    const version = decision === 'use' && !('base' in more) ? { expected_head_version: (await now()).id } : {};
+    return base.admin('POST', `/api/tasks/${taskId}/review`, { decision, ...version, ...more });
+  };
   const waiting = async () => (await base.must('GET', '/api/home')).attention.items.filter(({ kind }) => kind === 'memory_tidy').map(({ task_id: task }) => task);
   const seen = async (taskId) => (await base.must('GET', `/api/tasks/${taskId}`)).tidy;
   return { base, id, add, now, assign, answer, tidy, review, waiting, seen };
 }
+
+test('using a tidied list requires the exact memory version the admin reviewed', async (context) => {
+  const it = await begin(context);
+  const task = await it.tidy();
+  const { base: old } = await it.seen(task);
+  await it.add('看過之後才補的資料');
+  const current = await it.now();
+  const use = (fields) => it.base.admin('POST', `/api/tasks/${task}/review`, { decision: 'use', ...fields });
+  for (const fields of [{}, { expected_head_version: '' }, { expected_head_version: null }]) {
+    assert.equal((await use(fields)).status, 422);
+  }
+  for (const fields of [{ expected_head_version: old }, { base: current.id, expected_head_version: old }, { base: old, expected_head_version: current.id }]) {
+    assert.equal((await use(fields)).body.error.code, 'memory_changed');
+  }
+  assert.deepEqual(await it.now(), current);
+  assert.equal((await it.seen(task)).state, 'pending');
+  assert.equal((await use({ expected_head_version: current.id, base: current.id })).status, 200);
+  assert.equal(texts(await it.now()).at(-1), '看過之後才補的資料');
+});
 
 test('a tidied memory asks for the admin until it is used or turned down, however long that takes', async (context) => {
   const it = await begin(context);

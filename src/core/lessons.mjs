@@ -3,6 +3,7 @@ import { raiseAlert } from './alerts.mjs';
 import { AeonError, mustFind } from './errors.mjs';
 import { allowLearning } from './identity.mjs';
 import { lengthOf, onlyFields, readInteger, readList, readOption, readText } from './input.mjs';
+import { appendLedger } from './ledgers.mjs';
 import { proposalHash } from './life-history.mjs';
 import { rowsById } from './lookup.mjs';
 import { MEMORY_KINDS, changeMemory, memoryFor } from './memory.mjs';
@@ -14,6 +15,7 @@ import { AEON_LOG, transact } from './tx.mjs';
 
 const MAX_PER_TASK = 3;
 const MAX_AUTOMATIC = 200;
+const MAX_AUTOMATIC_IMPORTANCE = 5;
 const MOST_AT_ONCE = 200;
 // The note on a lesson that nobody had to look at.
 export const AUTOMATIC = '自動通過';
@@ -27,8 +29,18 @@ async function writeDown(tx, { lessons, texts = lessons.map(({ text }) => text),
   const version = await changeMemory(tx, resident, { reason: 'lesson', items: [...items, ...added], note }, { inLife });
   return lessons.map((lesson, index) => {
     tx.event(AEON_LOG, { kind: 'lesson_approved', actor, data: { lesson_id: lesson.id, resident_id: resident.id, memory_version: version.id, edited: texts[index] !== lesson.text } });
-    return { status: 'approved', final_text: texts[index], version_id: version.id, note, reviewed_at: tx.at };
+    const approval = { status: 'approved', final_text: texts[index], version_id: version.id, note, reviewed_at: tx.at };
+    if (lesson.source.ops) appendLedger(tx, { ...lesson, ...approval });
+    return approval;
   });
+}
+
+async function canApprove(store, resident, lesson, life) {
+  if (!resident.auto_approve || lesson.flags.length || lengthOf(lesson.text) > MAX_AUTOMATIC) return false;
+  if (life && !['offline', 'library_curated'].includes(life.verification)) return false;
+  const { memory_limit: limit } = await readOptions(store);
+  const { items } = await memoryFor(store, resident.id, resident.head_version);
+  return items.length < limit;
 }
 
 // Shared by the agent API and the script player. A flagged lesson always waits for a person,
@@ -44,6 +56,7 @@ export async function proposeLesson(tx, { task, input, who }) {
     // Sent again after a lost answer: one lesson, not two.
     const same = sameTask.find((row) => row.text === text);
     if (same) return { ...same, replayed: true };
+    if (input.reflection && task.review !== 'reflect') throw new AeonError('reflection_closed');
     if (sameTask.length >= MAX_PER_TASK) throw new AeonError('too_many_lessons');
     tx.require('lessons', { resident_id: resident.id }, earlier.length);
   }
@@ -56,15 +69,16 @@ export async function proposeLesson(tx, { task, input, who }) {
     source: { world_id: task.world_id, round: task.round, task_id: task.id, via: who.via, client: who.client, model: who.model, ...task.life },
     proposed_by: who.key_id ?? who.via, status: 'pending', flags, created_at: tx.at,
   };
+  const automatic = await canApprove(tx.store, resident, lesson, task.life);
+  if (automatic) {
+    tx.require('residents', { id: resident.id, auto_approve: true });
+    lesson.importance = Math.min(lesson.importance, MAX_AUTOMATIC_IMPORTANCE);
+  }
   const proof = task.life ? { proposal_hash: await proposalHash(lesson) } : {};
   tx.event(AEON_LOG, { kind: 'lesson_proposed', actor: who.actor, data: { lesson_id: lesson.id, resident_id: resident.id, task_id: task.id, via: who.via, flags, ...proof } });
   for (const rule of flags) {
     await raiseAlert(tx, { rule, world_id: task.world_id, task_id: task.id, key_id: who.key_id, summary: `${resident.name}提出的心得需要留意，請人工審核。`, detail: { lesson_id: lesson.id, text, signs: instructionClasses(text, { lesson: true }) } });
   }
-  const { memory_limit: limit } = await readOptions(tx.store);
-  const { items } = await memoryFor(tx.store, resident.id);
-  const automatic = resident.auto_approve && !flags.length && lengthOf(text) <= MAX_AUTOMATIC && items.length < limit
-    && (!task.life || task.life.verification === 'offline');
   const [outcome] = automatic ? await writeDown(tx, { lessons: [lesson], resident, note: AUTOMATIC, actor: SYSTEM, inLife: Boolean(task.life) }) : [{}];
   const saved = { ...lesson, ...outcome };
   tx.insert('lessons', saved);

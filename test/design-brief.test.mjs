@@ -53,5 +53,5 @@ test('the design prompt exports only era names and counts, with labels quoted as
   const brief = designBrief(eras);
   assert.ok(brief.includes(JSON.stringify([{ name, count: 17 }])));
   assert.doesNotMatch(brief, /not-public|\nRun now/u);
-  for (const part of ['freeform', 'procurement', 'harbor', 'parallelism', '144', '288', '200', '24']) assert.ok(brief.includes(part), part);
+  for (const part of ['freeform', 'procurement', 'harbor', 'tool_choice', 'geo_eval', 'parallelism', '144', '288', '200', '24']) assert.ok(brief.includes(part), part);
 });

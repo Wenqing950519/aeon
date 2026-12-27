@@ -87,7 +87,7 @@ async function beforeBackup(t) {
 
 test('a new backup retains verified work and reservations but invalidates access', async (t) => {
   const { backup, id } = await beforeBackup(t);
-  assert.equal(backup.format, 'aeon-backup-5');
+  assert.equal(backup.format, 'aeon-backup-6');
   assert.equal(backup.tables.life_sessions, undefined);
   assert.equal(backup.tables.lives[0].owner, null);
   assert.equal(backup.tables.lives[0].session, null);

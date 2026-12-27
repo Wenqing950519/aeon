@@ -22,6 +22,7 @@ export const isShortText = (value, max) => typeof value === 'string' && value.tr
 
 // What a person calls each field of an action. The API name follows in backticks as a hint.
 const FIELD_NAMES = {
+  option: '選項編號', reason: '理由', citation: '引用的選項編號', share: '公開推薦語',
   quantity: '數量', to: '要給誰', topic: '主題', key: '物件名稱', version: '物件的更動次數', value: '物件狀態', after: '多久以後提醒',
   category: '商品類別', offer_id: '商品編號', quote_id: '報價編號', idempotency_key: '訂單代號', confirm: '確認購買', note: '說明',
   do: '想做的事', say: '想說的話', public: '公開結果', kind: '要做的動作',

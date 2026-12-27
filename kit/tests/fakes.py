@@ -68,8 +68,10 @@ class Server:
 class FakeAeon(Server):
     """Hands out the given packets in order; `act` and `report` may be given scripted answers."""
 
-    def __init__(self, packets=(), answers=(), paused=False):
+    def __init__(self, packets=(), answers=(), paused=False, settled=True):
         self.answers = list(answers)
+        self.settled = settled
+        self.reviews = []
         self.paused = paused
         self.connections = {}
         self.codes = {}
@@ -105,11 +107,15 @@ class FakeAeon(Server):
         packets = connection["packets"]
         if operation == "status":
             held = {"id": packets[0]["task"]["id"]} if packets else None
-            return 200, {"aeon": {"name": "紀元", "paused": self.paused}, "key": {"label": connection["label"]}, "current_task": held, "next_steps": "Call next."}
+            return 200, {"aeon": {"name": "紀元", "paused": self.paused}, "key": {"label": connection["label"]}, "current_task": held, "pending_reflections": len(self.reviews), "next_steps": "Call next."}
         if self.paused:
             return refusal(423, "aeon_paused", "AEON is paused.")
         if operation == "next":
+            if body.get("reflection"):
+                return 200, {"task": None, "reflection": self.reviews[0] if self.reviews and self.settled else None}
             return 200, packets[0] if packets else {"task": None, "next_steps": "Nothing is waiting."}
+        if operation == "lesson" and body.get("reflection"):
+            self.reviews.pop(0)
         if operation == "life_next":
             return 200, {"status": "ok", "run_id": f"run_{connection['label']}", "next_steps": "Choose."}
         if operation in ("act", "report"):
@@ -118,7 +124,10 @@ class FakeAeon(Server):
                 return status, answer
             receipt = {"accepted": True, "done": True, "task_id": body["task_id"], "next_steps": "Recorded.", **answer}
             if receipt["done"]:
-                packets.pop(0)
+                completed = packets.pop(0)
+                if body.get("reflect"):
+                    self.reviews.append({"packet": completed, "action": body["action"], "settlement": {"round": 1, "public": "雨傘送到了"}})
+                    receipt["reflection_pending"] = True
                 if body.get("next"):
                     receipt["next"] = {name: value for name, value in packets[0].items() if name != "next_steps"} if packets else {"task": None}
             return 200, receipt

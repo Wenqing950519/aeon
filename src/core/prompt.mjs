@@ -12,6 +12,12 @@ import { templateById } from '../templates/index.mjs';
 const LESSON_INVITE = '如果這次有學到值得這位居民以後記住的事，可以在同一個 JSON 物件裡多加一項 `lesson`，用一句話寫下來。沒有就不用寫。';
 const LESSON_AT_END = '寫到最後一步「結束」時，如果學到值得這位居民以後記住的事，可以在同一個 JSON 物件裡多加一項 `lesson`，用一句話寫下來。還沒做完就不要寫。';
 
+// The invitation is only a hint. Other tasks can change before a person pastes the answer.
+export function canAttachLesson(world, completesRound) {
+  const { meta } = templateById(world.template);
+  return meta.mode === 'episode' || (completesRound && world.mode === 'auto' && !meta.hosted);
+}
+
 const RULING_FIELDS = [
   '- `public`：大家都看得到的結果，一定要寫',
   '- `private`：只給某位居民知道的事，用居民代號當名稱，可以不寫',
@@ -19,22 +25,22 @@ const RULING_FIELDS = [
   '- `flags`：想提醒管理員的事，寫成清單，可以不寫',
 ].join('\n');
 
-const howToAnswer = ({ you, actions }, { stepsExample }, code) => [
+const howToAnswer = ({ you, actions }, { stepsExample }, code, invite) => [
   ...(stepsExample
     ? [`用這位居民的身分決定接下來要做什麼。${JSON_ONLY}`, STEP_BY_STEP, `回答的樣子，${COPY_CODE}`, block({ for: code, steps: stepsExample })]
     : [`用這位居民的身分決定一個動作。${JSON_ONLY}`, `動作前面再加一項 \`for\`，例如 ${inline({ for: code, ...actions[0].example })}。${COPY_CODE}`]),
-  ...(you.learning === false ? [] : [stepsExample ? LESSON_AT_END : LESSON_INVITE]),
+  ...(!invite || you.learning === false ? [] : [stepsExample ? LESSON_AT_END : '只寫已經看見的事，別推測這回合的結果。' + LESSON_INVITE]),
 ].join('\n\n');
 
 const TELL = {
-  turn: (packet, { template, state, names }, code) => [
+  turn: (packet, { template, state, names, invite }, code) => [
     section('你現在看到的情況', [DATA_NOTE, ...template.tell(state, packet.you.seat, names)].join('\n\n')),
     ...describePast(packet.history, template),
     section('你可以做的動作', [
       template.stepsExample ? '「回答的樣子」是每一種動作的格式，內容請換成你自己的決定。' : '從下面挑一個。「回答的樣子」是格式，內容請換成你自己的決定。',
-      ...packet.actions.map((action) => describeAction(action, template.words)),
+      ...packet.actions.map((action) => describeAction(action, template.wordsFor?.(state) ?? template.words)),
     ].join('\n\n')),
-    section('怎麼回答', howToAnswer(packet, template, code)),
+    section('怎麼回答', howToAnswer(packet, template, code, invite)),
   ],
   host: (packet, { template, state, names, decisions }, code) => [
     section('你的工作', '你是這個世界的主持人。大家已經說出想做的事，請你決定這一回合實際發生了什麼。要公平、合理，而且符合情境設定。'),
@@ -57,7 +63,20 @@ const TELL = {
 async function readScene(store, task) {
   if (!task.world_id) return {};
   const world = await store.get('worlds', { id: task.world_id });
-  return { template: templateById(world.template), state: world.state, names: await namesOf(store, world.id), decisions: await decisionsOf(store, world) };
+  const template = templateById(world.template);
+  const decisions = await decisionsOf(store, world);
+  const invite = canAttachLesson(world, template.awake(world.state).length === Object.keys(decisions).length + 1);
+  return { template, state: world.state, names: await namesOf(store, world.id), decisions, invite };
+}
+
+export function renderPrompt(task, packet, scene, code) {
+  return [
+    `# 任務：${task.title}`,
+    '請完成下面這件任務。需要的資料都在這裡，不必使用任何工具。',
+    ...(packet.world ? [describeWorld(packet.world)] : []),
+    ...(packet.you ? describeYou(packet.you) : []),
+    ...TELL[task.kind](packet, scene, code),
+  ].join('\n\n');
 }
 
 export async function taskPrompt(ctx, id) {
@@ -65,13 +84,7 @@ export async function taskPrompt(ctx, id) {
   if (!['open', 'claimed'].includes(task.status)) throw new AeonError('task_closed');
   const basis = await basisNow(ctx.store, task);
   const packet = await buildPacket(ctx.store, task, { basis });
-  const prompt = [
-    `# 任務：${task.title}`,
-    '請完成下面這件任務。需要的資料都在這裡，不必使用任何工具。',
-    ...(packet.world ? [describeWorld(packet.world)] : []),
-    ...(packet.you ? describeYou(packet.you) : []),
-    ...TELL[task.kind](packet, await readScene(ctx.store, task), textCode(task, packet, basis)),
-  ].join('\n\n');
+  const prompt = renderPrompt(task, packet, await readScene(ctx.store, task), textCode(task, packet, basis));
   // The step and the two versions come back with the answer: they tell what the copied text was made from.
   return { task_id: id, kind: task.kind, title: task.title, step: packet.next_step ?? null, ...basis, prompt };
 }

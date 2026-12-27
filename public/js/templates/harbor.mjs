@@ -1,10 +1,10 @@
 // Harbor market: who wanted what this round, who got it, and who is waiting or resting.
-import { describeAction } from '../activity.mjs';
+import { describeAction, topicName } from '../activity.mjs';
 import { avatar, emptyState, iconButton, mark, panel, person, residentColor, rows, table, tabs } from '../components.mjs';
 import { icon } from '../icons.mjs';
 import { barChart } from '../plots.mjs';
 import { fill, formatNumber, h } from '../ui.mjs';
-import { PERSON_STATUS, TOPIC, WORLD_STATUS } from '../words.mjs';
+import { PERSON_STATUS, WORLD_STATUS } from '../words.mjs';
 
 const TEXT = {
   round: (round) => `第 ${round} 回合`,
@@ -207,7 +207,7 @@ function sidePanel({ world, detail, personOf }, rounds) {
   const messages = settledMessages(rounds);
   const { objects } = detail.board;
   const posts = detail.board.posts.toReversed();
-  const drawMessage = ({ round, seat, action }) => h('div.small', null, person(personOf(seat)), h('span.board-arrow', null, icon('forward')), person(personOf(action.to)), h('span', null, TOPIC[action.topic]), roundNote(round));
+  const drawMessage = ({ round, seat, action }) => h('div.small', null, person(personOf(seat)), h('span.board-arrow', null, icon('forward')), person(personOf(action.to)), h('span', null, topicName(action.topic)), roundNote(round));
   const drawPost = ({ round, seat, label }) => h('div.small', null, person(personOf(seat)), h('span', null, label), roundNote(round));
   const drawObject = ({ key, value, label, keeper, changes }) => h('div.small', null, h('span.clip.strong', null, key), mark({ label, ...OBJECT_STATUS[value] }),
     h('span.row', null, avatar(personOf(keeper.seat)), `${keeper.name}${TEXT.keeper}`), h('span.push.quiet.tiny', null, TEXT.changes(changes)));

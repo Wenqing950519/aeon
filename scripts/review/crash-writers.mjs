@@ -75,11 +75,17 @@ export async function startWriters(aeon, { number, write, data, share: { index, 
   const own = ids.filter((_, place) => place % of === index);
 
   const player = async (secret) => {
+    // Another player may have settled a previous decision by this writer.
+    const { reflection } = await agent(secret, 'next', { reflection: true });
+    if (reflection) {
+      const task_id = reflection.packet.task.id;
+      await agent(secret, 'lesson', { task_id, reflection: true, text: `心得 ${number()}：先看價錢再決定。` });
+    }
     const packet = await agent(secret, 'next');
     if (!packet.task) return;
     const { id } = packet.task;
-    await write({ kind: 'decision', id }, () => agent(secret, 'act', { task_id: id, action: { kind: 'buy', quantity: 1 } }));
-    if (number() % 3 === 0) await agent(secret, 'lesson', { task_id: id, text: `心得 ${number()}：先看價錢再決定。` });
+    const reflect = number() % 3 === 0;
+    await write({ kind: 'decision', id }, () => agent(secret, 'act', { task_id: id, reflect, action: { kind: 'buy', quantity: 1 } }));
   };
   const worker = async (secret) => {
     const title = `交辦 ${number()}`;

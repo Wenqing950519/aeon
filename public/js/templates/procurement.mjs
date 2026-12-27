@@ -94,7 +94,7 @@ function outcomeOf(desk, world, budget) {
 // ---- Steps ----
 
 // products: { offer id: name with its shop }
-const productName = (products, id) => products[id] ?? TEXT.product;
+const productName = (products, id) => Object.hasOwn(products, id) ? products[id] : TEXT.product;
 
 const ASKED = {
   catalog: ({ category }) => (category ? TEXT.oneCategory(CATEGORIES[category]) : TEXT.allProducts),

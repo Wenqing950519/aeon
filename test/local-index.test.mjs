@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { indexView, planIndex, readWork, saveIndex, saveWork } from '../src/core/local-index.mjs';
+import { addBook, archiveBook } from '../src/core/library.mjs';
 import { transact } from '../src/core/tx.mjs';
 import { addResidents, openBase } from './helpers.mjs';
 
@@ -107,10 +108,98 @@ test('the recent shelf is bounded, older titles remain discoverable and another 
   const { ctx, life, other, store, row, run, search } = await fixture(t);
   const note = { action: 'note', title: '校樣', text: '長'.repeat(1199) + '尾' };
   await assert.rejects(transact(ctx, (tx) => saveIndex(tx, other, row('cross', note))), { code: 'life_scope' });
-  for (let i = 0; i < 14; i++) await run('copy' + i, note);
+  for (let i = 0; i < 14; i++) await run('copy' + i, i ? note : { ...note, text: '第一版的麥田圖' });
   const view = await indexView(store, { ...life, revision: 28 });
   assert.equal(view.works.length, 12);
+  assert.match(view.notice, /最近 12 件.*所有私人作品/);
   assert.equal(view.works.at(-1).id, 'copy2');
   assert.equal(view.works.at(-1).text, undefined);
   assert.equal((await search('copy2')).hits[0].text, note.text);
+  assert.equal((await search('copy0')).hits[0].text, '第一版的麥田圖');
+  assert.equal((await search('麥田圖')).hits[0].id, 'copy0');
+  assert.equal(await readWork(store, other, 'copy0'), null);
+  assert.equal(await store.count('works', { resident_id: life.resident_id }), 14);
+  assert.equal(await store.count('settings', { key: 'notebook:' + life.resident_id }), 0);
+});
+
+test('full-text library search handles page breaks without splitting characters or changing bookmarks, and drops withdrawn books', async (t) => {
+  const { ctx, store, search, life } = await fixture(t);
+  const text = '頁'.repeat(1198) + '📖櫻花季的散步路線' + '頁'.repeat(1200) + '尾頁的紫蘿蘭';
+  const { book } = await addBook(ctx, { title: '地圖', text });
+  const [hit] = (await search('櫻花季')).hits;
+  assert.deepEqual([hit.kind, hit.id, hit.book_id, hit.page], ['library', book.id, book.id, 1]);
+  assert.match(hit.text, /📖櫻花季/);
+  assert.ok(hit.truncated && hit.text.isWellFormed());
+  assert.deepEqual((await search('櫻花季')).hits, [hit]);
+  assert.equal((await search('紫蘿蘭')).hits[0].page, 3);
+  assert.equal((await indexView(store, life)).recent[0].sources[0].page, 3);
+  assert.equal(await store.count('library_marks'), 0);
+  const commit = store.commit;
+  store.commit = async (batch) => {
+    store.commit = commit;
+    await archiveBook(ctx, book.id, {});
+    return commit(batch);
+  };
+  assert.equal((await search('櫻花季')).matched, false);
+  assert.equal((await indexView(store, life)).recent[0].matched, false);
+});
+
+test('matched passages survive normalization, all pages on a full shelf are read in bounded queries', async (t) => {
+  const { ctx, store, search } = await fixture(t);
+  const text = '卷'.repeat(31000) + '月光 ＡＢＣ，貓頭鷹';
+  const shelf = [];
+  for (let i = 0; i < 20; i++) shelf.push((await addBook(ctx, { title: '藏書' + i, text: i ? '目錄' : text })).book);
+  const read = store.readAll;
+  let pageQueries = 0;
+  store.readAll = (queries) => {
+    pageQueries += queries.filter(({ table }) => table === 'library_pages').length;
+    return read(queries);
+  };
+  const [hit] = (await search('abc 貓頭鷹')).hits;
+  assert.equal(hit.book_id, shelf[0].id);
+  assert.equal(hit.page, 26);
+  assert.match(hit.text, /ＡＢＣ，貓頭鷹/);
+  assert.equal(pageQueries, 1);
+});
+
+test('search covers older batches, ranks ties independently of import order, and excludes other authors', async (t) => {
+  const first = await fixture(t);
+  const second = await fixture(t);
+  const rows = Array.from({ length: 103 }, (_, i) => {
+    const id = 'draft_' + i;
+    const resident_id = (i === 1 ? first.other : first.life).resident_id;
+    const value = { id, title: '剪紙', text: ['彩色窗花', '另一家的秘密'][i] ?? '同一疊紅紙', date: '2026-12-01' };
+    return { op: 'insert', table: 'works', row: { id, resident_id, value } };
+  });
+  await first.store.commit(rows);
+  await second.store.commit(rows.toReversed());
+  assert.equal((await first.search('彩色窗花')).hits[0].id, 'draft_0');
+  assert.equal((await first.search('另一家的秘密')).matched, false);
+  const top = (await first.search('同一疊紅紙')).hits;
+  assert.equal(top.length, 5);
+  assert.deepEqual(top, (await second.search('同一疊紅紙')).hits);
+});
+
+test('a legacy notebook stays searchable by its owner alongside new private works', async (t) => {
+  const { store, life, other, run, search } = await fixture(t);
+  const { resident_id } = life;
+  const work = { id: 'first', title: '版本', text: '膠卷的原貌', date: '2026-12-01T00:00:00Z' };
+  const row = { key: 'notebook:' + resident_id, value: { resident_id, recent: [], works: [work] } };
+  await store.commit([{ op: 'insert', table: 'settings', row }]);
+  await run('second', { action: 'note', title: '新作', text: '第二版' });
+  assert.deepEqual((await indexView(store, life)).works.map(({ id }) => id), ['second', 'first']);
+  assert.equal((await search('膠卷')).hits[0].id, work.id);
+  assert.equal(await readWork(store, other, work.id), null);
+  assert.deepEqual(await store.get('settings', { key: row.key }), row);
+});
+
+test('a missing or mismatched notebook owner is refused even with a valid search history', async (t) => {
+  const { store, life, other, search } = await fixture(t);
+  await search('街區');
+  const key = 'notebook:' + life.resident_id;
+  await store.commit([{ op: 'insert', table: 'settings', row: { key, value: null } }]);
+  await assert.rejects(indexView(store, life), { code: 'life_scope' });
+  const value = { resident_id: other.resident_id, works: [], recent: [] };
+  await store.commit([{ op: 'update', table: 'settings', where: { key }, patch: { value } }]);
+  await assert.rejects(search('街區'), { code: 'life_scope' });
 });

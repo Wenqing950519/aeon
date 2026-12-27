@@ -1,0 +1,17 @@
+/* Long studies flow with the page. All labels, even saved article addresses, can wrap. */
+.page:has(.experiments) { height: auto; min-height: 0; }
+.experiments { gap: var(--s5); padding-bottom: var(--s5); }
+.experiments, .experiment-group, .experiment-reading { min-width: 0; overflow-wrap: anywhere; }
+.experiments .panel-head { flex-wrap: wrap; }
+.experiment-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr));
+  gap: var(--s3); align-items: start; margin-top: var(--s3);
+}
+.experiment-group { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s4); background: var(--raised); }
+.experiment-group .meter { width: 100%; }
+.experiment-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
+li.experiment-line, .experiment-record { padding-block: var(--s3); border-bottom: 1px solid var(--line); }
+.experiment-reading summary { cursor: pointer; overflow-wrap: anywhere; }
+.experiment-reading details { padding-block: var(--s2); border-top: 1px solid var(--line); }
+.experiment-reading p { margin: 0; }
+.experiment-group .pick { grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr)); padding: 3px; }

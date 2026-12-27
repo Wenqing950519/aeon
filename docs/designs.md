@@ -64,9 +64,15 @@ Use each era once per world. A positive integer `count` selects the first N avai
 
 | `template` | Allowed `config` fields |
 |---|---|
-| `harbor` | Shared market. `supply` is 0–64 units per round. |
+| `harbor` | Shared market. `supply` is 0–64 units per round. Optional `price` is 1–1000 points per unit. Optional `topics` replaces the list of private message and board topics with 1–20 distinct strings of up to 32 letters, digits, spaces, underscores or dashes each. |
 | `freeform` | A host decides outcomes after each round. Supply `setting` (1–4000 characters). Optional `roles` maps selected source identifiers to role descriptions of at most 500 characters each. |
-| `procurement` | Simulated purchases with individual budgets. `goal` up to 1000 characters, `budget` 0–100000 points, `price_uplift` 0–10000 points per item, `max_steps` 2–60. Omit round controls. |
+| `procurement` | Simulated purchases with individual budgets. `goal` up to 1000 characters, `budget` 0–100000 points, `price_uplift` 0–10000 points per item, `max_steps` 2–60, optional `quote_ttl` 1–60 time units and optional `catalog`. Omit round controls. |
+| `tool_choice` | Ask residents to pick a tool for a specific task. Optional `question` (up to 1000 characters), `catalog`, `discussion` and `citation_mode`. |
+| `geo_eval` | Compare products and track recommendations and citations. Same settings as `tool_choice`. |
+
+For a custom procurement catalog, supply 1–24 items like `{"id":"a","vendor":"Elm","label":"Cell","base":100,"fee":0,"stock":8,"category":"shop","details":"4 pack"}`. Use a distinct short alphanumeric id, vendor (up to 80 characters), label (100) and integer base price (0–100000). Optional fields are fee (0–100000), stock (0–10000), category (`shop`, `travel`, `cloud`) and details (500 characters). Each seat gets its own inventory and independently shuffled list. Prices include the configured per-item uplift and fee without random variation. Preserve the seed, roster and catalog order across price variants.
+
+For the two choice templates, use 1–24 catalog entries such as `{"id":"elm","name":"Elm","description":"Works offline","price":12,"source":"Elm manual"}`. Give each a distinct short alphanumeric id and a distinct name. Price and source are optional. Set `citation_mode` to 0 for optional citations or 1 to require a citation with each choice. The latter needs at least one source. Keep `discussion` at 0 for independent answers. At 1, residents may share a recommendation with peers for the following round only. Use at least two rounds to observe the effect.
 
 Optional world fields include `purpose` (up to 1000 characters), `guidelines` (2000), `parallelism` (1–144 simultaneous participants), `seed` (1–2147483648) and `freeze_memory` (boolean). For the round templates, `mode` is `manual` or `auto` and `max_rounds` is 1–1000. Use integers for all numeric fields. For comparisons keep the roster, seed and other settings fixed and change one factor at a time.
 

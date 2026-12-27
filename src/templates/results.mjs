@@ -4,6 +4,7 @@
 //     facts     sentences, the most important one first
 //     people    { columns, rows }, one row per resident. A column is { label, unit }: 買到 with 單位 reads 買到 3 單位. One
 //               without a unit holds words that need no label.
+import { settledChoices } from './evaluation.mjs';
 import { compareSeats } from './shape.mjs';
 
 const MOST_NAMES = 5;
@@ -86,6 +87,29 @@ function freeform({ round, narration }, names, decisions) {
   };
 }
 
-const SUMS = { harbor, procurement, freeform };
+function evaluation(state, names, decisions) {
+  const done = settledChoices(state, decisions);
+  const choices = Map.groupBy(done, ({ seat }) => seat);
+  const items = new Map(state.catalog.map((item) => [item.id, item]));
+  const citations = (entries) => entries.filter(({ action }) => action.citation).length;
+  const kind = state.citation_mode ? '要求引用' : '自願引用';
+  return {
+    facts: [
+      '完成 ' + state.round + ' 回合，共做出 ' + total([...choices.values()], (entries) => entries.length) + ' 次選擇。',
+      kind + '共 ' + citations(done) + ' 次。其中 ' + done.filter(({ action }) => action.citation_method === 'source_name').length + ' 次由理由中唯一相符的資料名稱辨識。未查證資料內容。',
+      state.sharing ? '居民可以看到其他人上一回合公開的推薦。' : '居民各自作答，看不到其他人的選擇。',
+    ],
+    people: {
+      columns: [{ label: '居民' }, { label: '選擇', unit: '次' }, { label: '最近一次選擇' }, { label: kind, unit: '次' }, { label: '當時引用的資料' }],
+      rows: inOrder(state.orders).map((seat) => {
+        const entries = choices.get(seat) ?? [];
+        const last = entries.at(-1)?.action;
+        return [names[seat], entries.length, items.get(last?.option)?.name ?? '未選', citations(entries), items.get(last?.citation)?.source ?? '未引用'];
+      }),
+    },
+  };
+}
+
+const SUMS = { harbor, procurement, freeform, tool_choice: evaluation, geo_eval: evaluation };
 
 export const sum = (template, ...given) => SUMS[template](...given);

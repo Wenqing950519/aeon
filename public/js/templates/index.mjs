@@ -10,7 +10,6 @@ import { drawProcurement } from './procurement.mjs';
 
 const TEXT = { someone: '另一位居民', noChart: '開始之後，這裡會有圖。', noRows: '目前沒有資料。' };
 
-const BOARDS = { harbor: drawHarbor, procurement: drawProcurement, freeform: drawFreeform };
 const STYLES = 'templates';
 
 const plainTable = ({ title, columns, rows }) => (rows.length
@@ -21,6 +20,8 @@ const drawAny = ({ detail: { board } }) => h('div.board-any.scroll', { 'data-scr
   tiles(...board.metrics.map(({ label, value, unit }) => tile({ label, value, unit }))),
   board.charts.map((chart) => panel({ title: chart.title, body: h('div.board-figure', null, boardChart(chart) ?? emptyState({ text: TEXT.noChart })) })),
   board.tables.map((spec) => panel({ title: spec.title, body: plainTable(spec) })));
+
+const BOARDS = { harbor: drawHarbor, procurement: drawProcurement, freeform: drawFreeform, tool_choice: drawAny, geo_eval: drawAny };
 
 // world and detail come from GET /worlds/:id, events from its activity log. reload() runs after the board changed something.
 export async function renderBoard({ world, detail, events, reload }) {

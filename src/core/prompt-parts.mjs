@@ -22,6 +22,7 @@ export const describeYou = (you) => [
   describeSelf(you, you.seat && `在這個世界裡，你的代號是 \`${you.seat}\`。`),
   describeMemory(you.memory.items),
   ...(you.life ? [section('這位居民最近的生活', [DATA_NOTE, block(you.life)].join('\n'))] : []),
+  ...(you.experience ? [section('和這回合有關的經歷與讀物', [DATA_NOTE, block(you.experience)].join('\n'))] : []),
 ];
 
 export const describeWorld = (world) =>

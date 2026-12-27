@@ -7,6 +7,8 @@
 //   step({ next, at, tally, memo, most }) -> { at, rows: how many it looked at, ops: what it put right }
 // tally outlives the request, memo does not. most: more rows than this do not fit into the request.
 import { LIBRARY_STEPS, ERA_KINDS } from './era-backup.mjs';
+import { followReadings } from './backup-reading.mjs';
+import { checkSampleSources, followExperiments } from './backup-research.mjs';
 import { ANSWERED, judged } from './backup-rows.mjs';
 import { SAYS, Unsound, ensure } from './backup-says.mjs';
 import { hashOf, sameValue } from './canonical.mjs';
@@ -73,8 +75,9 @@ async function followOrigins({ next, tally }, events) {
 
 async function followSamples({ next, tally }, events) {
   const told = events.filter(({ kind }) => kind === 'research_sampled');
-  const samples = await rowsById(next, 'snapshots', told.map(({ data }) => data.snapshot_id), ['id', 'fingerprint']);
+  const samples = await rowsById(next, 'snapshots', told.map(({ data }) => data.snapshot_id), ['id', 'fingerprint', 'resident_id', 'life']);
   ensure(told.every(({ data }) => samples.get(data.snapshot_id)?.fingerprint === data.fingerprint), SAYS.lives);
+  await checkSampleSources(next, [...samples.values()]);
   tally.samples += told.length;
 }
 
@@ -94,14 +97,19 @@ async function checkLog({ next, at, tally, most }) {
   ensure(events.every(isKnownKind), SAYS.lives);
   await followOrigins({ next, tally }, events);
   await followSamples({ next, tally }, events);
+  await followReadings(next, tally, events);
+  await followExperiments(next, tally, events);
   followDistrict(tally, events);
   tally.events += events.length;
   tally.steps += events.filter(({ kind }) => LIFE_KINDS.includes(kind)).length;
   tally.proposed += events.filter(({ kind, data }) => kind === 'lesson_proposed' && data.via === 'life').length;
   if (events.length === limit) return { at: { seq: events.at(-1).seq, hash: events.at(-1).hash }, rows: events.length };
 
-  const [origins, samples] = await Promise.all([next.count('origins'), next.count('snapshots')]);
+  const [origins, samples, corpora, experiments] = await Promise.all(['origins', 'snapshots', 'corpora', 'experiments'].map((table) => next.count(table)));
   ensure(origins === tally.origins && samples === tally.samples && tally.lessons === tally.proposed, SAYS.lives);
+  ensure(corpora === tally.corpora && experiments === tally.experiments, SAYS.log);
+  ensure(tally.books === 0 && tally.archives === 0 && tally.pages === 0 && tally.promoted === 0, SAYS.log);
+  ensure(tally.works === 0 && tally.entries === 0, SAYS.lives);
   ensure(sameValue(await savedDistrictLimit(next), tally.district), SAYS.district);
   return { at: null, rows: events.length };
 }
@@ -173,7 +181,10 @@ export async function amountOf(next) {
 }
 
 export const startCheck = () => ({
-  step: 0, at: null, tally: { versions: 0, copies: 0, origins: 0, samples: 0, events: 0, steps: 0, lessons: 0, proposed: 0, district: null },
+  step: 0, at: null, tally: {
+    versions: 0, copies: 0, origins: 0, samples: 0, events: 0, steps: 0, lessons: 0, proposed: 0, district: null,
+    books: 0, archives: 0, pages: 0, promoted: 0, works: 0, entries: 0, corpora: 0, experiments: 0,
+  },
 });
 
 // Goes on with a check for about `most` rows. Changes `check`, and resolves to how many rows it looked at and what it put

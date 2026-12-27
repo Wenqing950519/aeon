@@ -72,7 +72,7 @@ function sayLife(choices, values) {
 
 const MAY = {
   all({ worlds }) {
-    const hosts = worlds.some(({ hosted }) => hosted) ? '、當主持人' : '';
+    const hosts = worlds.some(({ hosted }) => hosted) ? '，或在沒有替居民做決定的回合當主持人' : '';
     const apart = worlds.some(({ study }) => study) ? '，也不能參加用研究副本的世界' : '';
     const note = isResearch ? apart && '使用研究副本的世界，要另外為那個世界建立連線。' : `不能陪居民過日子${apart}，需要的話另外建立一條。`;
     return [`可以替世界裡的居民做決定${hosts}，也能做你交辦的事`, null, note];
@@ -81,7 +81,7 @@ const MAY = {
   world({ worlds }, { world_id: id }) {
     const world = worlds.find((item) => item.id === id);
     if (!world) return ['只能參加你選的那個世界'];
-    return [`只能參加「${world.name}」，替那裡的居民做決定${world.hosted ? '，也當主持人' : ''}`];
+    return [`只能參加「${world.name}」，替那裡的居民做決定${world.hosted ? '，或在沒有替居民做決定的回合當主持人' : ''}`];
   },
   assignment: () => ['只能做你交辦的事'],
   resident({ residents }, { resident_id: id }) {

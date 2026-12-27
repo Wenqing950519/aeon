@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { upgradeSpaces } from '../scripts/upgrade-spaces.mjs';
 import { withPublicHeaders } from '../src/http/respond.mjs';
 import { CATCH_UP, DDL, FILL } from '../src/store/schema.mjs';
 import { migrationStatements } from './engine.mjs';
@@ -77,16 +78,54 @@ test('files on the public address carry the same headers as every other answer',
   assert.deepEqual(sent, Object.fromEntries(withPublicHeaders(new Response(null), '/').headers));
 });
 
-test('the deploy script asks first, and its preview shows no secret', () => {
-  const run = (...args) => spawnSync(process.execPath, ['scripts/deploy.mjs', ...args], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+test('deployment visits archived spaces and picks up spaces and original books created during switchover', () => {
+  const db = new DatabaseSync(':memory:');
+  const execute = (sql) => {
+    if (sql.startsWith('SELECT')) return [{ success: true, results: db.prepare(sql).all() }];
+    db.exec(sql);
+    return [{ success: true }];
+  };
+  db.exec('CREATE TABLE spaces (id TEXT, archived INTEGER)');
+  function create(id, archived = 0) {
+    const prefix = id === 'legacy' ? '' : id + '_';
+    db.prepare('INSERT INTO spaces VALUES (?, ?)').run(id, archived);
+    db.exec(`CREATE TABLE ${prefix}settings (key TEXT, value TEXT);
+      CREATE TABLE ${prefix}life_actions (id, resident_id, action_id, result, decision, committed_at)`);
+    db.prepare(`INSERT INTO ${prefix}settings VALUES ('library:book:book_abcdefghij', ?)`).run(JSON.stringify({ id: 'book_abcdefghij', title: id }));
+  }
+  create('legacy');
+  create('daily', 1);
+  upgradeSpaces(execute);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM daily_library_books').get().n, 1);
+  create('s234567abcd');
+  upgradeSpaces(execute, { includeOriginal: true });
+  for (const name of ['library_books', 'daily_library_books', 's234567abcd_library_books']) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${name}`).get().n, 1);
+  }
+  assert.throws(() => upgradeSpaces(() => [{ success: false }]));
+  assert.throws(() => upgradeSpaces(() => [{ success: true, results: [{ id: 'bad_name' }] }]), /invalid space id/);
+  db.close();
+});
+
+test('the deploy script asks first, and its read-only preview shows no secret', () => {
+  const run = (...args) => spawnSync(process.execPath, ['--permission', '--allow-fs-read=*', 'scripts/deploy.mjs', ...args],
+    { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
   const refused = run();
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /--yes/);
+  assert.doesNotMatch(refused.stderr, /ERR_ACCESS_DENIED/);
   const preview = run('--dry-run');
   assert.equal(preview.status, 0, preview.stderr);
-  const steps = ['Always Use HTTPS', 'wrangler deployments status', 'd1 create aeon', 'd1 migrations apply aeon --remote', 'secret put AEON_SESSION_KEY', 'secret put AEON_SETUP_CODE', 'wrangler deploy\n', 'd1 execute aeon --remote', '完成第一次設定'];
-  const places = steps.map((step) => preview.stdout.indexOf(step));
-  assert.ok(places.every((place, index) => place > (places[index - 1] ?? -1)), preview.stdout);
+  assert.match(preview.stdout, /封存.*紀元/);
+  const steps = ['Always Use HTTPS', 'wrangler deployments status', 'd1 create aeon', 'd1 migrations apply aeon --remote',
+    'd1 execute aeon --remote', 'secret put AEON_SESSION_KEY', 'secret put AEON_SETUP_CODE', 'wrangler deploy\n',
+    'd1 execute aeon --remote', '完成第一次設定'];
+  let cursor = 0;
+  for (const step of steps) {
+    const place = preview.stdout.indexOf(step, cursor);
+    assert.ok(place >= cursor, preview.stdout);
+    cursor = place + step.length;
+  }
   assert.doesNotMatch(preview.stdout, /[A-Za-z0-9_-]{32,}/);
   const guide = read('docs/deploy.md');
   const order = ['把 Always Use HTTPS 打開', 'node scripts/deploy.mjs --yes', '輸入設定碼'].map((text) => guide.indexOf(text));

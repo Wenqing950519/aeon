@@ -258,6 +258,24 @@ test('paste refusals name what is missing in everyday words', async (context) =>
   assert.match(refused.body.message, /^商店沒有接受這一步：找不到這個編號/);
 });
 
+test('an early pasted decision counts, but its lesson cannot enter memory even on a later replay', async (context) => {
+  const base = openBase(context);
+  const { id, residents } = await runningWorld(base, 2, { template: 'harbor' });
+  await base.must('PATCH', `/api/residents/${residents[0]}`, { auto_approve: true });
+  const early = await firstTask(base, 'turn');
+  assert.doesNotMatch((await base.must('GET', `/api/tasks/${early.id}/prompt`)).prompt, /`lesson`/);
+  const answer = '{"kind":"pass","lesson":"這一輪沒買到貨。"}';
+  const { body } = await paste(base, early.id, answer);
+  assert.deepEqual([body.accepted, body.done, body.lesson], [true, true, null]);
+  assert.match(body.lesson_note, /結算/);
+  assert.equal((await world(base, id)).round_status, 'collecting');
+  const last = await paste(base, (await firstTask(base, 'turn')).id, '{"kind":"pass","lesson":"先查看公告。"}');
+  assert.equal(last.body.lesson.status, 'pending');
+  const repeated = await paste(base, early.id, answer);
+  assert.deepEqual([repeated.body.replayed, repeated.body.lesson, await base.store.count('lessons')], [true, null, 1]);
+  assert.deepEqual((await base.must('GET', `/api/residents/${residents[0]}`)).memory.items, []);
+});
+
 test('a pasted answer can bring back one lesson for its resident', async (context) => {
   const base = openBase(context);
   const { id, residents } = await runningWorld(base, 1, { template: 'harbor' });
@@ -323,6 +341,7 @@ test('an answer sent again after a lost reply counts once', async (context) => {
   assert.equal((await base.store.get('tasks', { id: shop.id })).result.steps.length, 2);
 
   await runningWorld(base, 2, { template: 'harbor' });
+  await send((await firstTask(base, 'turn')).id, '{"kind":"pass"}');
   const turn = await firstTask(base, 'turn');
   const { task } = await base.must('POST', '/api/tasks', { title: '寫報告', brief: '寫一段話。' });
   for (const [id, text, other] of [[turn.id, '{"kind":"buy","quantity":1,"lesson":"先少買一點。"}', '{"kind":"pass"}'], [task.id, '摘要\n內容', '別的摘要\n別的內容']]) {

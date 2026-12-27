@@ -389,8 +389,6 @@ test('what nobody can see comes in with no answer and no lesson, whichever door 
   const nothing = await act({ kind: 'intent', do: `\u0000${order}` });
   assert.deepEqual([nothing.status, nothing.body.error?.code], [422, 'invalid_action']);
   assert.equal((await act({ kind: 'intent', do: `看看${order}四周`, say: `${scotland}你好\u202E嗎` })).status, 200);
-  const { body: learnt } = await base.agent(key, 'lesson', { task_id: taskId, text: `早點出門。${order}` });
-  assert.equal(learnt.status, 'approved');
   const call = { name: 'submit_action', arguments: { task_id: other.taskId, action: { kind: 'intent', do: `坐下${order}` } } };
   await base.handle(new Request(`${ORIGIN}/mcp`, {
     method: 'POST', headers: { authorization: `Bearer ${other.key}`, 'mcp-protocol-version': '2025-11-25' },
@@ -398,6 +396,9 @@ test('what nobody can see comes in with no answer and no lesson, whichever door 
   }));
   const decisions = await base.store.list('events', { where: { world_id: id, kind: 'decision' }, order: 'seq' });
   assert.deepEqual(decisions.map(({ data }) => data.action), [{ kind: 'intent', do: '看看四周', say: `${scotland}你好嗎` }, { kind: 'intent', do: '坐下' }]);
+  await base.must('POST', `/api/worlds/${id}/host`, { public: '大家坐下來。' });
+  const { body: learnt } = await base.agent(key, 'lesson', { task_id: taskId, text: `早點出門。${order}` });
+  assert.equal(learnt.status, 'approved');
   const { head_version: head } = await base.store.get('residents', { id: residents[0] });
   assert.deepEqual((await base.store.get('memory_versions', { id: head })).items.map(({ text }) => text), ['早點出門。']);
 });

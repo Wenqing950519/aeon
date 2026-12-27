@@ -1,5 +1,5 @@
 // What the AI receives, laid out for a person: the situation, the possible moves, the resident and the world.
-import { describeAction, withNames } from '../activity.mjs';
+import { describeAction, topicName, withNames } from '../activity.mjs';
 import { emptyState, facts, panel, person, rows, tabs } from '../components.mjs';
 import { formatNumber, h } from '../ui.mjs';
 import { MEMORY_KIND, SHOP_REFUSAL } from '../words.mjs';
@@ -18,8 +18,10 @@ const TEXT = {
 };
 
 const FIELD = {
+  question: '問題', options: '可選項目', recommendations: '上一回合的推薦', citation_required: '引用來源', sharing: '公開推薦',
   setting: '情境', your_role: '扮演的角色', world_notes: '世界筆記', recent_narration: '前幾回合發生的事', your_outcomes: '只有自己知道的事', messages: '聽到的話',
   goal: '採購目標', budget_cap: '預算', remaining_budget: '還剩', steps_left: '還能做', quotes: '問到的報價', orders: '訂單',
+  custom_catalog: '商品目錄', quote_ttl: '報價保留時間', topics: '私訊與公告主題',
   supply: '這回合供貨', price: '價格', account: '自己的點數', last_market: '上回合的市集', board: '公告欄', objects: '公共物件', notices: '收到的通知', schedule: '設好的提醒',
   intents: '每個人想做的事',
 };
@@ -40,9 +42,18 @@ const NOTICES = {
 
 // How each part of the situation reads. A part missing here is left out of the page; the AI still gets it.
 const VIEW = {
+  question: String,
+  options: (items) => items.map(({ id, name, description, price, source }) =>
+    [name + '（' + id + '）', description, price != null && points(price), source && '資料來源為' + source].filter(Boolean).join('，')),
+  recommendations: (list, { names }) => list.map(({ from, option, text }) => names[from] + '推薦「' + option + '」：' + text),
+  citation_required: (value) => value ? '做出選擇時須引用一份資料' : '自願引用',
+  sharing: (value) => value ? '下一回合其他居民可看見自己的公開推薦' : '各自作答',
   setting: String,
   your_role: String,
   goal: String,
+  custom_catalog: () => '自訂商品',
+  quote_ttl: (count) => `${count} 格`,
+  topics: (entries) => entries.map(topicName),
   world_notes: (text, { names }) => withNames(text, names),
   recent_narration: byRound,
   your_outcomes: byRound,
@@ -64,6 +75,7 @@ const VIEW = {
 };
 
 const MOVES = {
+  choose: ['選擇', '挑一個選項，說明選擇的原因。'],
   pass: ['先不動', '這回合什麼都不做。'],
   buy: ['買貨', '貨不夠分時，可能只買到一部分。'],
   message: ['傳訊息', '私下傳一個主題給另一位居民。'],

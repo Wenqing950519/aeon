@@ -4,7 +4,16 @@ import { sha256 } from './canonical.mjs';
 import { SAVED } from '../store/schema.mjs';
 
 // A new table needs a new number.
-export const FORMAT = 'aeon-backup-5';
+export const FORMAT = 'aeon-backup-6';
+// A version 5 fingerprint ends at life_actions. Even an empty table changes the print.
+export const VERSION_FIVE = [
+  'settings', 'eras', 'cast_profiles', 'blank_seats', 'residents', 'memory_versions', 'lives', 'worlds', 'research_copies',
+  'seats', 'lessons', 'origins', 'snapshots', 'pieces', 'events', 'tasks', 'alerts', 'life_actions',
+];
+export const lineTables = (format) => {
+  if (format === FORMAT) return SAVED;
+  return format === 'aeon-backup-5' ? VERSION_FIVE : null;
+};
 export const newerFormat = (format) => Number(/^aeon-backup-(\d+)$/.exec(format)?.[1]) > Number(FORMAT.split('-').at(-1));
 
 const PIECE = 64 * 1024;
@@ -110,20 +119,24 @@ const readHead = (line) => {
 //   { table, rows, place, lines }             some rows of a table, or its end
 //   { is_whole, lines }                       the end; whether the fingerprint is the one of all that came before
 export async function* readLines(place, all) {
-  let { table, is_open: isOpen, print: now, more } = place;
+  let { table, is_open: isOpen, print: now, more, format } = place;
+  let tables = lineTables(format);
   const print = startPrint(now);
   let rows = [];
   const found = (index, settled) => {
     now = settled;
-    const part = { table: SAVED[table], rows, lines: index + 1 };
+    const part = { table: tables[table], rows, lines: index + 1 };
     rows = [];
     if (!isOpen) table += 1;
-    return { ...part, place: { table, is_open: isOpen, print: now, more } };
+    return { ...part, place: { table, is_open: isOpen, print: now, more, format } };
   };
   for (const [index, line] of all.entries()) {
     if (table < 0) {
       table = 0;
-      yield { head: readHead(line), place: { table, is_open: false, print: now }, lines: index + 1 };
+      const head = readHead(line);
+      format = head.format;
+      tables = lineTables(format);
+      yield { head, place: { table, is_open: false, print: now, format }, lines: index + 1 };
     } else if (isOpen && line.startsWith('{')) {
       if (more === false) throw new UnreadableFile('missing row separator');
       more = line.endsWith(',');
@@ -132,15 +145,15 @@ export async function* readLines(place, all) {
       const settled = await print.add(text);
       if (settled) yield found(index, settled);
     } else if (isOpen && TABLE_END.test(line)) {
-      if (more || line !== (table === SAVED.length - 1 ? ']' : '],')) throw new UnreadableFile('invalid table ending');
+      if (more || line !== (table === tables.length - 1 ? ']' : '],')) throw new UnreadableFile('invalid table ending');
       more = null;
       isOpen = false;
       yield found(index, await print.settle());
-    } else if (!isOpen && line === `"${SAVED[table]}":[`) {
+    } else if (!isOpen && table < tables.length && line === `"${tables[table]}":[`) {
       isOpen = true;
-      await print.add(SAVED[table]);
+      await print.add(tables[table]);
     } else {
-      const [, fingerprint] = (!isOpen && table === SAVED.length && END.exec(line)) || [];
+      const [, fingerprint] = (!isOpen && table === tables.length && END.exec(line)) || [];
       if (!fingerprint) throw new UnreadableFile('this line does not belong here');
       yield { is_whole: fingerprint === now, lines: index + 1 };
       return;

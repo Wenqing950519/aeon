@@ -24,6 +24,8 @@ const TEXT = {
 };
 // What the number decides in each template. It never decides what an AI thinks.
 const SEED_DECIDES = {
+  tool_choice: '決定每位居民看到的工具順序與回答範例。',
+  geo_eval: '決定每位居民看到的選項順序與回答範例。',
   procurement: '決定商店裡商品的順序和小價差。',
   harbor: '只影響示範代打怎麼出招，不影響 AI 怎麼想。',
   freeform: '只影響示範代打怎麼出招，不影響 AI 怎麼想。',
@@ -36,28 +38,15 @@ function sampleChoice(person, samples, value) {
   return selectField({ name: `sample.${person.id}`, label: TEXT.sample(person.name), value, options: [{ label: TEXT.now, value: 'now' }, ...options] });
 }
 
-export function studyFields(ctx) {
-  const fromSample = ctx.query.source && ctx.query.sample;
-  const condition = selectField({
-    name: 'condition', label: TEXT.who, value: fromSample ? 'full' : OWN,
-    options: [{ value: OWN, label: TEXT.original }, ...Object.entries(CONDITION).map(([value, label]) => ({ value, label: TEXT.copy(label) }))],
-  });
-  const select = condition.querySelector('select');
-  const notes = h('div.stack');
+export function sampleFields(ctx, fromSample = false) {
   const samples = h('div.stack.study-samples');
-  const extras = h('div.stack', null, switchField({ name: 'learning', label: TEXT.learning, help: TEXT.learningHelp }), samples);
-  const seedHelp = h('span');
-  const seed = numberField({ name: 'seed', label: TEXT.seed, help: seedHelp, min: 1, max: MAX_SEED, optional: true });
-  const node = h('section.form-part', null, condition, notes, extras, seed);
   const cache = new Map();
   const picked = new Map();
   let active = [];
   let editing = '';
   let ready = true;
   let generation = 0;
-  let isForced = false; // Copies because of who was picked, not because somebody asked for them.
   if (fromSample) picked.set(ctx.query.source, ctx.query.sample);
-  select.addEventListener('change', () => { isForced = false; });
   samples.addEventListener('change', ({ target }) => {
     if (target.name.startsWith('sample.')) {
       const id = target.name.slice('sample.'.length);
@@ -100,6 +89,44 @@ export function studyFields(ctx) {
     }
   }
 
+  function update(people) {
+    generation++;
+    active = people;
+    fill(samples);
+    ready = true;
+    if (!active.length) return;
+    if (!active.some(({ id }) => id === editing)) editing = '';
+    renderSamples();
+  }
+
+  function read(residents, values) {
+    if (!ready) throw new Error(TEXT.wait);
+    const snapshots = {};
+    for (const id of residents) {
+      const value = values[`sample.${id}`];
+      if (value && value !== 'now') snapshots[id] = value;
+    }
+    return snapshots;
+  }
+  return { node: samples, update, read };
+}
+
+export function studyFields(ctx) {
+  const fromSample = ctx.query.source && ctx.query.sample;
+  const condition = selectField({
+    name: 'condition', label: TEXT.who, value: fromSample ? 'full' : OWN,
+    options: [{ value: OWN, label: TEXT.original }, ...Object.entries(CONDITION).map(([value, label]) => ({ value, label: TEXT.copy(label) }))],
+  });
+  const select = condition.querySelector('select');
+  const notes = h('div.stack');
+  const samples = sampleFields(ctx, fromSample);
+  const extras = h('div.stack', null, switchField({ name: 'learning', label: TEXT.learning, help: TEXT.learningHelp }), samples.node);
+  const seedHelp = h('span');
+  const seed = numberField({ name: 'seed', label: TEXT.seed, help: seedHelp, min: 1, max: MAX_SEED, optional: true });
+  const node = h('section.form-part', null, condition, notes, extras, seed);
+  let isForced = false;
+  select.addEventListener('change', () => { isForced = false; });
+
   // Residents of another era only ever take part as copies.
   function chooseWhoPlays(isMixed) {
     select.options[0].disabled = isMixed;
@@ -114,30 +141,19 @@ export function studyFields(ctx) {
   }
 
   function update(people, template) {
-    generation++;
-    active = people.filter((row) => row.era_id === 'living');
+    const active = people.filter((row) => row.era_id === 'living');
     const isMixed = active.length !== people.length;
     const mode = chooseWhoPlays(isMixed);
     extras.hidden = mode === OWN;
     fill(seedHelp, SEED_DECIDES[template.id], TEXT.seedSame);
-    fill(samples);
+    samples.update(mode === OWN ? [] : active);
     fill(notes, mode === OWN ? h('p.field-help', null, TEXT.own)
       : [active.length > 0 && TEXT.condition[mode], TEXT.copies, isMixed && TEXT.others].filter(Boolean).map((text) => h('p.field-help', null, text)));
-    ready = true;
-    if (mode === OWN || !active.length) return;
-    if (!active.some(({ id }) => id === editing)) editing = '';
-    renderSamples();
   }
 
   function read({ condition: mode, residents, learning, ...values }) {
     if (mode === OWN) return undefined;
-    if (!ready) throw new Error(TEXT.wait);
-    const snapshots = {};
-    for (const id of residents) {
-      const value = values[`sample.${id}`];
-      if (value && value !== 'now') snapshots[id] = value;
-    }
-    return { condition: mode, learning, snapshots };
+    return { condition: mode, learning, snapshots: samples.read(residents, values) };
   }
 
   return { node, update, read, tell: () => (select.value === OWN ? TEXT.ownWill : TEXT.copyWill) };

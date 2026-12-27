@@ -1,6 +1,7 @@
 // Only the directory can create tables. A space handle sees ordinary record operations,
 // and each write checks that the space is still open in the very same transaction.
-import { DATA_DDL } from './schema.mjs';
+import { READING_BACKFILL } from './reading-migration.mjs';
+import { DATA_DDL, RESEARCH_DDL } from './schema.mjs';
 import { leftIn } from './twins.mjs';
 
 function prefixFor(id) {
@@ -19,6 +20,12 @@ function qualified(prefix) {
     if (!keyword || UNSCOPED.has(name)) return whole;
     return keyword + ' ' + prefix + name;
   });
+}
+
+// Existing spaces have independent table names. The numbered migration covers
+// the original tables, while every existing space needs the same change.
+export function upgradeResearch(id) {
+  return [...RESEARCH_DDL, ...READING_BACKFILL].map(qualified(prefixFor(id)));
 }
 
 const guard = (failure, ...params) => ({ sql: 'INSERT INTO commit_guards (held) SELECT 0 WHERE ' + failure, params });

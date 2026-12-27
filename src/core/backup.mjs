@@ -1,7 +1,7 @@
 // Whole-AEON backup: writing one, and bringing in one that is there as a whole. Keys are left out: a backup never
 // contains anything that opens a door. The way back is the same for all of them, see restore.mjs. The dashboard sends a
 // file there in parts. For a program that has it as one text, this does all of it in one request.
-import { FORMAT, newerFormat, printOf, writeLines } from './backup-lines.mjs';
+import { FORMAT, lineTables, newerFormat, printOf, writeLines } from './backup-lines.mjs';
 import { SAYS, Unsound, ensure } from './backup-says.mjs';
 import { canonical, hashOf, startPrint } from './canonical.mjs';
 import { AeonError } from './errors.mjs';
@@ -19,7 +19,6 @@ const LACKING = {
   'aeon-backup-2': [...ERAS, 'pieces'],
   'aeon-backup-3': ['pieces'],
   'aeon-backup-4': [],
-  [FORMAT]: [],
 };
 
 // ---- Writing one ----
@@ -75,7 +74,7 @@ export async function* exportAeon(ctx, { own = [] } = {}) {
 
 // ---- Reading one that is there as a whole ----
 
-// The previous format used another table order and split a single text by character count.
+// Version 4 used another table order and split a single text by character count.
 const VERSION_FOUR = [
   'settings', 'eras', 'cast_profiles', 'blank_seats', 'residents', 'memory_versions', 'lessons', 'worlds', 'seats',
   'events', 'tasks', 'alerts', 'lives', 'life_actions', 'origins', 'snapshots', 'research_copies', 'pieces',
@@ -91,19 +90,22 @@ async function printTables(tables) {
 }
 
 export function fingerprintOf({ format, tables }) {
-  if (format === FORMAT) return printOf(SAVED.map((table) => [table, tables[table].map((row) => canonical(row))]));
+  const order = lineTables(format);
+  if (order) return printOf(order.map((table) => [table, tables[table].map((row) => canonical(row))]));
   return format === 'aeon-backup-4' ? printTables(tables) : hashOf(tables);
 }
 
 // Its tables in the order of SAVED. Throws Unsound when this is not a file the way AEON wrote it.
 async function readWhole({ format, exported_at: at, tables, fingerprint }) {
+  ensure(typeof format === 'string', SAYS.notOurs);
   ensure(!newerFormat(format), SAYS.newer);
-  ensure(Object.hasOwn(LACKING, format) && isObject(tables), SAYS.notOurs);
-  const required = SAVED.filter((table) => !LACKING[format].includes(table));
+  const order = lineTables(format);
+  ensure((order || Object.hasOwn(LACKING, format)) && isObject(tables), SAYS.notOurs);
+  const required = order ?? VERSION_FOUR.filter((table) => !LACKING[format].includes(table));
   ensure(Object.keys(tables).every((name) => required.includes(name)), SAYS.format);
   ensure(required.every((table) => Array.isArray(tables[table]) && tables[table].every(isObject)), SAYS.incomplete);
   ensure(await fingerprintOf({ format, tables }) === fingerprint, SAYS.changed);
-  return { exported_at: at, tables: SAVED.map((table) => [table, tables[table] ?? []]) };
+  return { exported_at: at, legacy: format !== FORMAT, tables: SAVED.map((table) => [table, tables[table] ?? []]) };
 }
 
 // Begins with a file that is there as a whole, and answers what comes next, like all of restore.mjs.

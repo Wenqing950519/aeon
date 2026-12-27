@@ -53,6 +53,21 @@ test('a lesson that was declined can still be approved, but not by a page that n
   assert.deepEqual(texts(await it.memory()), ['先問價再買。']);
 });
 
+test('single approvals and reconsidered rejections both respect the last available memory slot', async (context) => {
+  const it = await begin(context);
+  await it.base.must('POST', '/api/aeon/settings', { memory_limit: 5 });
+  const [waiting, declined, ...fill] = await it.propose(['甲', '乙', '一', '二', '三', '四', '五']);
+  await it.review(declined, { decision: 'reject' });
+  assert.equal((await it.together(fill, 'approve')).done, 5);
+  const full = await it.memory();
+  for (const [id, seen] of [[waiting, 'pending'], [declined, 'rejected']]) {
+    const { status, body } = await it.review(id, { decision: 'approve', seen });
+    assert.deepEqual([status, body.error.code], [409, 'memory_full']);
+  }
+  assert.deepEqual(await it.memory(), full);
+  assert.deepEqual((await it.kept()).slice(0, 2), ['pending', 'rejected']);
+});
+
 test('many lessons go in together, one new version for each resident', async (context) => {
   const it = await begin(context, 2);
   const [one, two] = it.residents;

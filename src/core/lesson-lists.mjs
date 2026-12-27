@@ -17,17 +17,20 @@ const KINDS = {
 const ALL = { groups: [{}], order: '-rowid' };
 
 const AUTHOR = ['id', 'name', 'color', 'status'];
+const neighbor = ({ source: { ops } }) => Array.isArray(ops) && ops.find((op) => op?.kind === 'relation')?.subject;
 
 async function describeLessons(store, lessons) {
   const [residents, worlds, keys] = await Promise.all([
-    rowsById(store, 'residents', lessons.map(({ resident_id: id }) => id), AUTHOR),
+    rowsById(store, 'residents', lessons.flatMap((lesson) => [lesson.resident_id, neighbor(lesson)]), AUTHOR),
     rowsById(store, 'worlds', lessons.map(({ source }) => source.world_id), ['id', 'name']),
     rowsById(store, 'keys', lessons.map(({ proposed_by: by }) => by), ['id', 'label']),
   ]);
   return lessons.map((lesson) => {
     const { name, color, status } = residents.get(lesson.resident_id);
+    const subject = neighbor(lesson);
     return {
       ...lesson, resident_name: name, resident_color: color, resident_status: status, research: isCopy(lesson.resident_id),
+      ...(subject && { relation_name: residents.get(subject)?.name ?? null }),
       world_name: worlds.get(lesson.source.world_id)?.name ?? null, key_label: keys.get(lesson.proposed_by)?.label ?? null,
     };
   });

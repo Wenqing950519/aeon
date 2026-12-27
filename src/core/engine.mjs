@@ -56,6 +56,9 @@ export async function openRound(tx, world, actor) {
 }
 
 export function endWorld(tx, world, actor, reason) {
+  if (world.round_status !== 'idle') {
+    tx.updateAny('tasks', { world_id: world.id, round: world.round, review: 'reflect' }, { review: null });
+  }
   world.status = 'finished';
   world.round_status = 'idle';
   tx.saveWorld(world);
@@ -204,7 +207,9 @@ async function applyStep(tx, { world, task, action, who, seen, batch, ahead = fa
 }
 
 async function applyDecision(tx, { world, task, action, who, seen, batch }) {
-  tx.update('tasks', asRead(task), await closedTask(tx, who, { task, result: { action }, seen }));
+  const closed = await closedTask(tx, who, { task, result: { action }, seen });
+  if (who.reflect && seen.you?.learning !== false) closed.review = 'reflect';
+  tx.update('tasks', asRead(task), closed);
   tx.saveWorld(world);
   await logAction(tx, { world, task, action, who, batch }, 'decision');
   if (batch) batch.decisions[task.seat] = action;
@@ -212,7 +217,7 @@ async function applyDecision(tx, { world, task, action, who, seen, batch }) {
     const waiting = await tx.store.count('tasks', { world_id: world.id, kind: 'turn', round: world.round, status: { in: ['open', 'claimed'] }, id: { ne: task.id } });
     if (!waiting) await roundCollected(tx, world, { decisions: { ...(await decisionsOf(tx.store, world)), [task.seat]: action }, actor: SYSTEM });
   }
-  return { step: null, observation: null, done: true, ended: 'recorded' };
+  return { step: null, observation: null, done: true, ended: 'recorded', reflect: closed.review === 'reflect' };
 }
 
 // For a command that answered for several residents: the store still shows their tasks as waiting, so it names them.
@@ -281,16 +286,17 @@ async function skippedIn(store, { id, round }) {
   return rows.map(({ seat }) => seat).sort(compareSeats);
 }
 
-// Did the key that rules also decide for a resident this round? Allowed, but kept on the record.
-const judgesItself = async (store, world, who) => Boolean(who.key_id)
-  && (await store.count('tasks', { world_id: world.id, kind: 'turn', round: world.round, done_by: who.key_id })) > 0;
+// The host sees all private intentions. Check before sharing the packet and again before ruling.
+export const judgesItself = async (store, task, keyId) => task?.kind === 'host' && Boolean(keyId)
+  && (await store.count('tasks', { world_id: task.world_id, kind: 'turn', round: task.round, done_by: keyId })) > 0;
 
 export async function applyRuling(tx, { world, task, ruling, who }) {
+  if (await judgesItself(tx.store, task, who.key_id)) return new AeonError('host_conflict');
   const template = templateById(world.template);
   const refused = template.checkRuling(world.state, ruling);
   if (refused) return new AeonError('invalid_ruling', refused);
   tx.update('tasks', asRead(task), await closedTask(tx, who, { task, result: { ruling }, seen: await buildPacket(tx.store, task) }));
-  tx.event(world.id, { round: world.round, kind: 'ruling', actor: who.actor, data: { task_id: task.id, ruling, ...originOf(who), same_key_as_residents: await judgesItself(tx.store, world, who) } });
+  tx.event(world.id, { round: world.round, kind: 'ruling', actor: who.actor, data: { task_id: task.id, ruling, ...originOf(who), same_key_as_residents: false } });
   await scanText(tx, { value: ruling, world_id: world.id, task_id: task.id, key_id: who.key_id ?? null, who: '主持人' });
   for (const flag of ruling.flags ?? []) {
     await raiseAlert(tx, { rule: 'host_flag', severity: 'warn', world_id: world.id, task_id: task.id, key_id: who.key_id ?? null, summary: `主持人提醒：${forPeople(flag, await namesOf(tx.store, world.id))}` });

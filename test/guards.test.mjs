@@ -146,12 +146,38 @@ test('of two who come for the last free place at the same moment one gets it', a
   }
 });
 
+test('turning off automatic approval before a lesson commits leaves it for review', async (context) => {
+  const base = openBase(context);
+  const [resident_id] = await addResidents(base.ctx, 1, { auto_approve: true });
+  const { task } = await base.must('POST', '/api/tasks', { title: '記錄天氣', brief: '寫下一句話。', resident_id });
+  const key = await base.key();
+  await base.agent(key, 'next');
+  await base.agent(key, 'report', { task_id: task.id, report: { summary: '雨停了。' } });
+  const path = '/api/residents/' + resident_id;
+  const { list } = base.store;
+  base.store.list = async (table, query) => {
+    if (table === 'lessons') {
+      base.store.list = list;
+      await base.must('PATCH', path, { auto_approve: false });
+    }
+    return list(table, query);
+  };
+  const { body } = await base.agent(key, 'lesson', { task_id: task.id, text: '雨後路滑。', importance: 9 });
+  assert.equal(body.status, 'pending');
+  assert.equal((await base.store.get('lessons', { id: body.lesson_id })).importance, 9);
+  assert.deepEqual((await base.must('GET', path)).memory.items, []);
+});
+
 test('a fourth lesson and a second copy of an alert do not slip in', async (context) => {
   const base = openBase(context);
   const { id, residents } = await runningWorld(base, 1, { template: 'freeform', config: { setting: '一間房間' } });
   const [{ key, taskId }] = await claimAll(base, residents, id);
   await base.agent(key, 'act', { task_id: taskId, action: { kind: 'pass' } });
   const propose = (text) => base.agent(key, 'lesson', { task_id: taskId, text });
+  const early = await propose('還在等主持人。');
+  assert.deepEqual([early.status, early.body.error?.code], [409, 'round_unsettled']);
+  assert.equal(await base.store.count('lessons'), 0);
+  await base.must('POST', `/api/worlds/${id}/host`, { public: '房間裡一片安靜。' });
   await propose('第一條');
   await propose('第二條');
   letRivalFirst(base, 'lessons', () => propose('第三條'));

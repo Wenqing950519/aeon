@@ -5,7 +5,8 @@ import { POLICY } from './district.mjs';
 import { AeonError } from './errors.mjs';
 import { sourceKind } from './eras.mjs';
 import { isCopy, pinLoaded, pinPerson, profileOf, profileVersion, requireOriginal } from './identity.mjs';
-import { onlyFields, readFlag, readObject, readOption, readText } from './input.mjs';
+import { onlyFields, readFlag, readList, readObject, readOption, readText } from './input.mjs';
+import { ledgerSnapshot, ledgerSnapshots } from './ledgers.mjs';
 import { recentLife, recentLives } from './life-state.mjs';
 import { rowsById } from './lookup.mjs';
 import { addVersion, currentMemories } from './memory.mjs';
@@ -16,18 +17,46 @@ import { AEON_LOG, transact } from './tx.mjs';
 
 export const CONDITIONS = ['full', 'no_preferences', 'baseline'];
 
-async function takeSample(tx, person, row, evidence, expected = {}) {
+async function frozenCorpus(tx, input) {
+  if (input.corpus_id === undefined) return {};
+  const id = readText(input, 'corpus_id', { max: 40 });
+  const row = await tx.store.get('corpora', { id });
+  if (!row) throw new AeonError('snapshot_changed');
+  tx.require('corpora', { id, corpus_hash: row.corpus_hash });
+  return { corpus_id: id, corpus_hash: row.corpus_hash };
+}
+
+// A world records seat labels. A participant never needs to learn which source
+// identities were copied or which other seats have an assigned reading.
+function assignment(research, seats, corpus, condition) {
+  if (!corpus.corpus_id && research.exposed === undefined) return {};
+  const audience = research.exposed === undefined ? seats.map((seat) => seat.resident_id)
+    : readList(research, 'exposed', { max: seats.length });
+  const selected = new Set(audience);
+  const exposed = seats.filter((seat) => selected.has(seat.resident_id)).map((seat) => seat.seat);
+  if (exposed.length !== audience.length || (!corpus.corpus_id && audience.length)) {
+    throw new AeonError('invalid_input', { field: 'exposed', zh: '請指定固定讀物，並選擇不重複的同場居民。', en: 'choose a corpus and distinct participants' });
+  }
+  return { ...corpus, exposed: condition === 'baseline' ? [] : exposed };
+}
+
+async function requireCurrent(person, revision, expected) {
+  if ((expected.revision !== undefined && expected.revision !== revision)
+    || (expected.profile_version !== undefined && expected.profile_version !== await profileVersion(person))
+    || (expected.memory_version && expected.memory_version !== person.head_version)) throw new AeonError('snapshot_changed');
+}
+
+async function takeSample(tx, person, row, { evidence, ledgers, corpus }, expected = {}) {
   const { id } = person;
   if (row) tx.require('lives', { resident_id: id, stamp: row.stamp });
   else tx.require('lives', { resident_id: id }, 0);
   const revision = row?.revision ?? 0;
-  if ((expected.revision !== undefined && expected.revision !== revision)
-    || (expected.profile_version !== undefined && expected.profile_version !== await profileVersion(person))
-    || (expected.memory_version && expected.memory_version !== person.head_version)) throw new AeonError('snapshot_changed');
+  await requireCurrent(person, revision, expected);
   const { completed = 0, open_question = '', web_question = '', preferences = [], next_options = [],
     wake_at = null, pending_id = null, last_active_at = null } = row ?? {};
   const life = { revision, rule: POLICY, completed, open_question, web_question, preferences, next_options,
-    evidence, wake_at, pending_id, last_active_at };
+    evidence, wake_at, pending_id, last_active_at, ...corpus };
+  if (ledgers && Object.values(ledgers).some((entries) => entries.length)) life.ledgers = ledgers;
   const data = {
     id: newId(tx.ctx, 'sample'), resident_id: id, profile: profileOf(person),
     memory_version: person.head_version, life, created_at: tx.at,
@@ -39,12 +68,15 @@ async function takeSample(tx, person, row, evidence, expected = {}) {
 }
 
 export async function sampleResident(ctx, id, input) {
-  onlyFields(input, ['revision', 'memory_version', 'profile_version']);
+  onlyFields(input, ['revision', 'memory_version', 'profile_version', 'corpus_id']);
   requireOriginal(id);
   return { snapshot: await transact(ctx, async (tx) => {
     const person = await pinPerson(tx, id);
     const row = await tx.store.get('lives', { resident_id: id });
-    return takeSample(tx, person, row, await recentLife(tx.store, row), input);
+    const [evidence, ledgers, corpus] = await Promise.all([
+      recentLife(tx.store, row), ledgerSnapshot(tx.store, id), frozenCorpus(tx, input),
+    ]);
+    return takeSample(tx, person, row, { evidence, ledgers, corpus }, input);
   }) };
 }
 
@@ -63,28 +95,39 @@ async function selectedSamples(tx, selection) {
   return samples;
 }
 
-async function sampleRoster(tx, people, selection) {
+async function sampleRoster(tx, people, selection, corpus) {
   const samples = await selectedSamples(tx, selection);
+  // A matched pair drafted in this transaction shares one immutable sample,
+  // even though the first draft's inserts are not yet visible to the second.
+  tx.samples ??= new Map();
+  if (!tx.samples.has(corpus.corpus_id)) tx.samples.set(corpus.corpus_id, new Map());
+  const taken = tx.samples.get(corpus.corpus_id);
+  for (const id of people.keys()) if (!samples.has(id) && taken.has(id)) samples.set(id, taken.get(id));
   const current = [...people.keys()].filter((id) => !samples.has(id));
   if (!current.length) return samples;
   const rows = await tx.store.list('lives', { where: { resident_id: { in: current } },
     columns: ['resident_id', 'stamp', 'revision', 'completed', 'open_question', 'web_question', 'preferences',
       'next_options', 'wake_at', 'pending_id', 'last_active_at'] });
   const lives = new Map(rows.map((row) => [row.resident_id, row]));
-  const evidence = await recentLives(tx.store, rows);
+  const [evidence, ledgers] = await Promise.all([recentLives(tx.store, rows), ledgerSnapshots(tx.store, current)]);
   for (const id of current) {
     const person = pinLoaded(tx, people.get(id));
-    samples.set(id, await takeSample(tx, person, lives.get(id), evidence.get(id) ?? []));
+    const data = { evidence: evidence.get(id) ?? [], ledgers: ledgers.get(id), corpus };
+    const sample = await takeSample(tx, person, lives.get(id), data);
+    taken.set(id, sample);
+    samples.set(id, sample);
   }
   return samples;
 }
+
+const isImpression = (item) => item.source?.ops?.some((op) => op.kind === 'impression');
 
 async function branch(tx, worldId, original, settings, { sample, items: brought }) {
   const resident = {
     id: newId(tx.ctx, 'copy'), ...sample.profile, status: 'active', demo: false, created_at: tx.at, updated_at: tx.at,
   };
-  const items = brought.map(({ text, kind, importance }) => ({
-    id: newId(tx.ctx, 'mem'), text, kind, importance, source: { via: 'sample' }, added: sample.created_at,
+  const items = brought.map(({ text, kind, importance, source }) => ({
+    id: newId(tx.ctx, 'mem'), text, kind, importance, source: { via: 'sample', ...(source?.ops && { ledger: true }) }, added: sample.created_at,
   }));
   const version = await addVersion(tx, resident, { reason: 'initial', items });
   resident.head_version = version.id;
@@ -99,12 +142,14 @@ async function branch(tx, worldId, original, settings, { sample, items: brought 
 
 export async function studySeats(tx, worldId, { seats, sources, people }, input, comparison) {
   const research = readObject(input, 'research', {});
-  onlyFields(research, ['snapshots', 'condition', 'learning']);
+  onlyFields(research, ['snapshots', 'condition', 'learning', 'corpus_id', 'exposed']);
   const selection = readObject(research, 'snapshots', {});
   onlyFields(selection, [...people.keys()]);
   const settings = { condition: readOption(research, 'condition', CONDITIONS, 'full'), learning: readFlag(research, 'learning') };
   if (comparison) settings.comparison_id = comparison;
-  const samples = await sampleRoster(tx, people, selection);
+  const corpus = await frozenCorpus(tx, research);
+  const reading = assignment(research, seats, corpus, settings.condition);
+  const samples = await sampleRoster(tx, people, selection, corpus);
   const heads = [...samples.values()].map(({ memory_version }) => ({ head_version: memory_version }));
   const memories = settings.condition !== 'baseline' && heads.length ? await currentMemories(tx.store, heads) : new Map();
   const left = settings.condition === 'no_preferences' && heads.length ? await importedPreferences(tx.store, [...samples.keys()]) : new Map();
@@ -114,14 +159,15 @@ export async function studySeats(tx, worldId, { seats, sources, people }, input,
     const sample = samples.get(id) ?? sources.get(id);
     const memory = memories.get(id);
     if (samples.has(id) && settings.condition !== 'baseline' && memory?.id !== sample.memory_version) throw new AeonError('snapshot_changed');
-    const items = (memory?.items ?? []).filter((item) => !left.get(id)?.has(item.id));
+    const items = (memory?.items ?? []).filter((item) => !left.get(id)?.has(item.id)
+      && (settings.condition !== 'no_preferences' || !isImpression(item)));
     copies.push(await branch(tx, worldId, seat, settings, { sample, items }));
   }
   // Keep the series of memory versions, residents and links together so D1 can
   // use multi-row writes without changing the order of any table's contents.
   for (const { resident } of copies) tx.insert('residents', resident);
   for (const { link } of copies) tx.insert('research_copies', link);
-  return { seats: copies.map((copy) => copy.seat), settings };
+  return { seats: copies.map((copy) => copy.seat), settings: { ...settings, ...reading } };
 }
 
 export async function researchContext(store, id) {
@@ -181,12 +227,14 @@ const hasMore = ({ evidence, next_options: next, open_question: open, web_questi
 function comparisonNotes({ memories, life }, kept) {
   const reduced = lifeFor('no_preferences', life);
   const baseline = lifeFor('baseline', life);
+  const impressions = life.ledgers?.impressions?.length;
+  const evidence = life.corpus_id || life.ledgers?.beliefs?.length || life.ledgers?.relations?.length;
   return {
     same: [
-      kept === memories && sameValue(lifeFor('full', life), reduced) && 'same_without_preferences',
+      !impressions && kept === memories && sameValue(lifeFor('full', life), reduced) && 'same_without_preferences',
       !kept && sameValue(reduced, baseline) && 'same_as_baseline',
     ].filter(Boolean),
-    empty_life_only: !kept && Boolean(reduced) && !baseline && !hasMore(reduced),
+    empty_life_only: !kept && !evidence && Boolean(reduced) && !baseline && !hasMore(reduced),
   };
 }
 
@@ -197,8 +245,10 @@ async function contentsOf(store, id, versions, snapshots) {
   return new Map(snapshots.map(({ id: sample, memory_version: version, life }) => {
     const { items } = versions.get(version);
     const imported = items.filter((item) => preferences.has(item.id)).length;
-    const { same, empty_life_only } = comparisonNotes({ memories: items.length, life }, items.length - imported);
-    return [sample, { memories: items.length, chosen: life.preferences.length, imported, same, ...(empty_life_only && { empty_life_only }) }];
+    const impressions = items.filter(isImpression).length;
+    const { same, empty_life_only } = comparisonNotes({ memories: items.length, life }, items.length - imported - impressions);
+    return [sample, { memories: items.length, chosen: life.preferences.length, imported,
+      ...(impressions && { impressions }), same, ...(empty_life_only && { empty_life_only }) }];
   }));
 }
 
@@ -225,15 +275,16 @@ function reportOf(group, { worlds, recorded, sample }) {
   })).sort((a, b) => CONDITIONS.indexOf(a.condition) - CONDITIONS.indexOf(b.condition));
   const completed = rows.filter((row) => row.observation?.ended && !row.observation.forced).length;
   // Comparisons from before imported preferences were taken out as well still have them.
-  const { memories, chosen, imported } = sample;
+  const { memories, chosen, imported, impressions = 0 } = sample;
   const kept = group.find((item) => item.condition === 'no_preferences').memory_count;
-  const left = kept - (memories - imported);
+  const left = kept - (memories - imported - impressions);
   const { same, empty_life_only } = comparisonNotes(sample, kept);
   const limitations = [
     ...same, ...(empty_life_only ? ['empty_life_only'] : []),
     ...(left ? ['imported_left'] : []), ...limitationsOf(rows, completed),
   ];
-  return { format: 'aeon-comparison-1', comparison_id, snapshot_id, controls, removed: { chosen, imported: imported - left }, completed, limitations, rows };
+  const removed = { chosen, imported: imported - left, ...(impressions && { impressions }) };
+  return { format: 'aeon-comparison-1', comparison_id, snapshot_id, controls, removed, completed, limitations, rows };
 }
 
 export async function samplesOf({ store }, id) {

@@ -149,11 +149,33 @@ test('a backup retains text and bookmarks without reopening a withdrawn book', a
   assert.deepEqual(await see(target), await see(base));
   assert.equal((await see(target, '/' + book.id + '?page=2')).text, '最後一段');
   assert.equal((await target.admin('GET', route + '/' + withdrawn.id)).status, 404);
-  const saved = await target.store.list('settings');
-  assert.ok(saved.some(({ value }) => value === '下架仍保存'));
-  assert.ok(saved.some(({ value }) => value?.book_id === withdrawn.id && value.resident_id === a.resident_id));
+  assert.equal((await target.store.get('library_pages', { book_id: withdrawn.id, page: 1 })).text, '下架仍保存');
+  assert.equal((await target.store.get('library_marks', { book_id: withdrawn.id, resident_id: a.resident_id })).page, 1);
+  assert.ok((await target.store.get('library_books', { id: withdrawn.id })).archived_at);
+  assert.equal((await target.store.list('settings')).filter(({ key }) => key.startsWith('library:')).length, 0);
   const { bookmarks } = await libraryView(target.store, a);
   assert.deepEqual(bookmarks.map((b) => [b.book_id, b.page]), [[book.id, 2]]);
+});
+
+test('a legacy catalogue and bookmark survive a read, a second read and a withdrawal without rewriting the backup keys', async (t) => {
+  const { base, a, b, view, prepare, commit } = await readers(t);
+  const id = 'book_abcdefghij';
+  const book = { id, title: '舊刊', pages: 2, source: '', builtin: false, kind: 'reading', description: '' };
+  const mark = { book_id: id, resident_id: a.resident_id, page: 1, at: new Date(base.clock.now).toISOString() };
+  const legacy = [['book:' + id, book], ['page:' + id + ':1', '一'.repeat(1200)], ['page:' + id + ':2', '二'],
+    ['mark:' + id + ':' + a.resident_id, mark]];
+  await base.store.commit(legacy.map(([suffix, value]) => ({ op: 'insert', table: 'settings', row: { key: 'library:' + suffix, value } })));
+  assert.deepEqual((await view(a)).books[0], book);
+  assert.equal((await prepare(a, reading(id))).page, 2);
+  assert.equal((await prepare(b, reading(id))).page, 1);
+  for (let n = 0; n < 2; n++) assert.equal((await commit(a, await prepare(a, reading(id)))).text, '二');
+  assert.equal(await base.store.count('library_pages', { book_id: id }), 2);
+  assert.equal(await base.store.count('library_marks', { book_id: id }), 1);
+  assert.deepEqual((await see(base)).progress, [{ ...mark, page: 2 }]);
+  await remove(base, id);
+  assert.equal((await base.admin('GET', route + '/' + id)).status, 404);
+  assert.ok(!(await view(a)).books.some((entry) => entry.id === id));
+  for (const [suffix, value] of legacy) assert.deepEqual((await base.store.get('settings', { key: 'library:' + suffix })).value, value);
 });
 
 test('two concurrent additions cannot overfill the shelf, and archiving releases an active slot', async (t) => {
