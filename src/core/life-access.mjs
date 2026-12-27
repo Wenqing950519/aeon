@@ -219,7 +219,7 @@ async function lifePacket(tx, life, person, sessionLeft, exploration) {
   const [memory, pending, evidence, board, growth, discovery] = await Promise.all([
     tx.store.get('memory_versions', { id: person.head_version }), pendingOf(tx.store, life),
     recentLife(tx.store, life, allowedPages), districtBoard(tx.store, life, exploration), growthOf(tx.store, life),
-    exploration ? discoveryView(tx.store, life, exploration) : null,
+    exploration ? discoveryView(tx.store, life, exploration, tx.now) : null,
   ]);
   const { name, persona, core } = profileOf(person);
   const visible = opportunities(limitsOf(life));

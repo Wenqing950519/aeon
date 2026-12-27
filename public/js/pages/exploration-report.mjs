@@ -29,7 +29,7 @@ function actionLine(id, item, names) {
 }
 
 function revisited(visit) {
-  const activity = { search: '搜尋', open: '開啟正文', read: '閱讀', index: '查離線索引' };
+  const activity = { search: '搜尋', open: '開啟正文', read: '閱讀', index: '查離線索引', library: '讀圖書館' };
   const earlier = visit.earlier_count || 0;
   return `${activity[visit.kind]}「${visit.query || visit.title || '街區資料'}」本場 ${visit.count - earlier} 次${earlier ? `，先前另有 ${earlier} 次紀錄` : ''}。`;
 }

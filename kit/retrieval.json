@@ -1,0 +1,4 @@
+{
+  "search": "https://api.firecrawl.dev/v2/search",
+  "open": "https://api.firecrawl.dev/v2/scrape"
+}

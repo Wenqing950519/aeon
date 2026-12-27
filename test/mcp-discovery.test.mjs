@@ -36,7 +36,7 @@ function client(base, key) {
 }
 
 async function timed(base, options = {}) {
-  const resident_ids = await addResidents(base.ctx, 1);
+  const resident_ids = options.resident_ids ?? await addResidents(base.ctx, 1);
   const { code } = await createExploration(base.ctx, { resident_ids, grant: 4, minutes: 240, ...options });
   const { key } = await connect(base.ctx, { code });
   return client(base, key);
@@ -55,7 +55,7 @@ test('the life tool list separates exact web reads, offline discovery and timed 
   const offline = await timed(base, { web_limit: 2 });
   const local = await offline.list();
   assert.ok(!capabilities(local).includes('search'));
-  assert.deepEqual(names(local), ['index', 'note']);
+  assert.deepEqual(names(local), ['index', 'library', 'note']);
   assert.equal(local.life_prepare.annotations.openWorldHint, false);
   const limited = await offline.call('life_next', { request_id: 'local', capabilities: ['search'] });
   assert.ok(!limited.capabilities.includes('search'));
@@ -63,7 +63,7 @@ test('the life tool list separates exact web reads, offline discovery and timed 
   const online = await timed(base, { search: true, web_limit: 2 });
   const tools = await online.list();
   assert.ok(capabilities(tools).includes('search'));
-  assert.deepEqual(names(tools), ['index', 'note', 'open', 'search']);
+  assert.deepEqual(names(tools), ['index', 'library', 'note', 'open', 'search']);
   assert.equal(tools.life_prepare.annotations.openWorldHint, true);
   const first = await online.call('life_next', { request_id: 'public', capabilities: ['search'] });
   assert.ok(first.capabilities.includes('search'));
@@ -77,7 +77,8 @@ test('the timed schema gives one closed shape per discovery action and describes
   const guest = await timed(base, { search: true, web_limit: 3, social: true, compute: true });
   const tools = await guest.list();
   const shapes = {
-    index: 'query', note: 'title text', search: 'query language', open: 'result_id', compute: 'title program data',
+    index: 'query', library: 'book_id page?', note: 'title text', search: 'query language?',
+    open: 'result_id', compute: 'title program data',
     invite: 'to text', reply: 'thread answer text commitment?', withdraw: 'thread text?', publish: 'text thread?',
     propose: 'text resource? commitment?', fulfill: 'thread text work?',
   };
@@ -91,6 +92,7 @@ test('the timed schema gives one closed shape per discovery action and describes
     assert.deepEqual(schema.required.toSorted(), ['action', ...expected.filter((field) => !field.endsWith('?'))].sort());
     if (fields.data) assert.deepEqual([fields.data.type, fields.data.items.type], ['array', 'number']);
     if (fields.language) assert.deepEqual(fields.language.enum, ['zh', 'en']);
+    if (fields.page) assert.deepEqual([fields.page.type, fields.page.minimum], ['integer', 1]);
     if (fields.answer) assert.deepEqual(fields.answer.enum, ['accept', 'decline']);
   }
   for (const name of ['life_next', 'life_prepare', 'life_commit']) {
@@ -98,7 +100,21 @@ test('the timed schema gives one closed shape per discovery action and describes
   }
   const { properties } = tools.life_next.outputSchema.properties.discovery;
   assert.equal(properties.tools.items.type, 'string');
-  for (const field of ['results', 'history', 'index', 'community']) assert.ok(properties[field], field);
+  for (const field of ['results', 'history', 'index', 'community', 'reading_hint']) assert.ok(properties[field], field);
+  const library = properties.library.properties;
+  assert.deepEqual(library.books.items.properties.kind.enum, ['reading', 'resource']);
+  assert.deepEqual(library.bookmarks.items.properties.page.type, 'integer');
+});
+
+test('public web search advertises optional library resources and omits the Wikipedia language selector', async (t) => {
+  const base = openBase(t);
+  const guest = await timed(base, { search: true, search_scope: 'web', web_limit: 3 });
+  const tools = await guest.list();
+  const schema = variants(tools).find(({ properties }) => properties.action.const === 'search');
+  assert.deepEqual(schema.required, ['action', 'query']);
+  assert.equal(schema.properties.resource_id.type, 'string');
+  assert.equal(schema.properties.language, undefined);
+  assert.match((await guest.call('read_guide')).guide, /public web search/i);
 });
 
 test('guide and status leave the clock stopped, and the server calls out wrap-up and the deadline', async (t) => {
@@ -108,7 +124,8 @@ test('guide and status leave the clock stopped, and the server calls out wrap-up
   assert.match(guide, /240 minutes/);
   assert.equal((await guest.initialize()).instructions, guide);
   const httpGuide = (await base.agent('', 'guide')).body.guide;
-  for (const word of ['discovery.tools', 'result_id', 'wrap_at', 'ends_at', 'remaining_seconds', 'life_yield', 'untrusted', 'review']) {
+  for (const word of ['discovery.tools', 'discovery.library.bookmarks', 'discovery.reading_hint', 'result_id',
+    'wrap_at', 'ends_at', 'remaining_seconds', 'life_yield', 'untrusted', 'review']) {
     assert.ok(guide.includes(word), word);
     assert.ok(httpGuide.includes(word), word);
   }
@@ -156,6 +173,41 @@ test('a resident can save a private note over MCP and see it once after a repeat
   assert.deepEqual(resumed.discovery.index.works, index.works);
   assert.equal(resumed.discovery.index.works.length, 1);
   await guest.call('life_yield', identify(saved));
+});
+
+test('offline library pages arrive at commit and only their reader sees the bookmark and text', async (t) => {
+  const base = openBase(t);
+  const [reader, neighbor] = await addResidents(base.ctx, 2);
+  const reading_hint = '先想想不同版本會不會影響閱讀';
+  const guest = await timed(base, { resident_ids: [reader, neighbor], reading_hint });
+  const first = await guest.call('life_next', { request_id: 'reader', resident_id: reader, capabilities: ['offline'] });
+  assert.equal(first.discovery.reading_hint, reading_hint);
+  const book = first.discovery.library.books.find((item) => item.kind === 'reading' && item.pages > 1);
+  assert.ok(book);
+  assert.deepEqual(first.discovery.library.bookmarks, []);
+  const read = async (from, action_id) => {
+    const prepared = await guest.call('life_prepare', {
+      ...identify(from), action_id, kind: 'discover', intent: '讀一頁書', reason: '看看內容',
+      tool: { action: 'library', book_id: book.id },
+    });
+    assert.equal(prepared.error, undefined);
+    assert.equal(prepared.discovery, undefined);
+    return guest.call('life_commit', { ...identify(prepared), action_id, result: {} });
+  };
+  const saved = await read(first, 'first-page');
+  assert.equal(saved.accepted, true);
+  assert.equal(saved.discovery.page, 1);
+  assert.ok(saved.discovery.text);
+  const continued = await read(saved.next, 'next-page');
+  assert.equal(continued.discovery.page, 2);
+  assert.equal(continued.exploration.web_used, 0);
+  assert.equal(continued.next.discovery.history.find(({ action }) => action === 'library').text, continued.discovery.text);
+  const [bookmark] = continued.next.discovery.library.bookmarks;
+  assert.deepEqual([bookmark.book_id, bookmark.page], [book.id, 2]);
+  await guest.call('life_yield', identify(continued));
+  const other = await guest.call('life_next', { request_id: 'neighbor', resident_id: neighbor });
+  assert.deepEqual(other.discovery.library.bookmarks, []);
+  assert.equal(other.discovery.history.some(({ action }) => action === 'library'), false);
 });
 
 test('MCP search offers a reference and only a distinct open step returns an excerpt', async (t) => {

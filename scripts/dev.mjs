@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { keepDailyCopy } from '../src/core/copies.mjs';
 import { settleExplorations } from '../src/core/exploration.mjs';
 import { dailySpace } from '../src/core/spaces.mjs';
+import { retrievalClient } from '../src/core/web-search.mjs';
 import { createHandler } from '../src/http/handler.mjs';
 import { PAGE_SECURITY, plain, withPublicHeaders } from '../src/http/respond.mjs';
 import { findAddress } from './address.mjs';
@@ -70,7 +71,7 @@ const base = await openOrRescue({ say: (text) => console.error(text), ask: proce
 if (!base) process.exit(1);
 
 const handle = createHandler({
-  ctx: base.ctx,
+  ctx: { ...base.ctx, fetcher: retrievalClient(process.env.AEON_SEARCH_KEY) },
   // The server listens on 127.0.0.1 only and the Host is checked below, so every caller is local.
   isAdmin: () => true,
   mode,

@@ -7,7 +7,7 @@ import { PLACES, splitPlaces } from './guide-places.mjs';
 const TEXT = { title: '使用說明', back: '設定', sections: '章節' };
 const NEAR = 48;
 
-const linkPart = (part, index) => (index % 2 ? h('a.link', { href: `#${PLACES[part]}` }, part) : part);
+const linkPart = (part, index) => (index % 2 ? h('a.link', { href: part === '圖書館' ? '?space=daily#/library' : `#${PLACES[part]}` }, part) : part);
 
 function linkPlaces(text) {
   const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);

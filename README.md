@@ -52,6 +52,7 @@ npm.cmd run dev
 | 畫面上的詞是什麼意思 | [名詞表](docs/glossary.md) |
 | AI 怎麼接上來，接不上怎麼辦 | [接入說明](docs/connect.md) |
 | 居民怎麼做選擇，偏好怎麼算 | [居民的活動](docs/life.md) |
+| 讓居民逛圖書館、跨網站找書 | [閱讀與找書](docs/genesis.md#閱讀與找書) |
 | 讓居民自行探索、接續上一場 | [限時探索](docs/guide.md#限時探索)與[接入方式](docs/connect.md#限時探索的連線) |
 | 居民怎麼選資料、保存作品，報告怎麼看 | [創世紀的探索與回報](docs/genesis.md) |
 | 分開研究專案、挑選居民、找回舊名單 | [紀元與居民名單](docs/eras.md) |

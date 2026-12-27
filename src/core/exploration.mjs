@@ -3,8 +3,8 @@
 import { explorationReport } from './exploration-report.mjs';
 import { AeonError, mustFind } from './errors.mjs';
 import { releaseLife } from './identity.mjs';
-import { onlyFields, readFlag, readInteger, readList } from './input.mjs';
-import { addKey, replaceSecret } from './keys.mjs';
+import { onlyFields, readFlag, readInteger, readList, readOption, readText } from './input.mjs';
+import { addKey, keepKeysOutOfContent, replaceSecret } from './keys.mjs';
 import { configureSelection, lifeStatus } from './life-state.mjs';
 import { ADMIN, readAeonState, SYSTEM } from './settings.mjs';
 import { AEON_LOG, isoTime, transact } from './tx.mjs';
@@ -96,13 +96,17 @@ async function initialPeople(tx, ids, grant) {
 }
 
 export async function createExploration(ctx, input) {
-  onlyFields(input, ['resident_ids', 'minutes', 'step_limit', 'parallelism', 'grant', 'web_limit', 'search', 'social', 'compute']);
+  onlyFields(input, ['resident_ids', 'minutes', 'step_limit', 'parallelism', 'grant', 'web_limit', 'search', 'search_scope', 'reading_hint', 'social', 'compute']);
   const resident_ids = readList(input, 'resident_ids', { min: 1, max: 200 });
   const minutes = readInteger(input, 'minutes', { min: 1, max: 1440 });
   const parallelism = readInteger(input, 'parallelism', { min: 1, max: 200, fallback: 1 });
   const grant = readInteger(input, 'grant', { min: 0, max: 10000, fallback: 0 });
   const web_limit = readInteger(input, 'web_limit', { min: 0, max: 10000, fallback: 0 });
   const search = readFlag(input, 'search');
+  // Existing clients only ever granted access to Wikipedia. Broader search opt-in is per visit.
+  const search_scope = readOption(input, 'search_scope', search ? ['wiki', 'web'] : ['wiki'], 'wiki');
+  const reading_hint = readText(input, 'reading_hint', { max: 240, fallback: '' });
+  keepKeysOutOfContent(reading_hint);
   const social = readFlag(input, 'social');
   const compute = readFlag(input, 'compute');
   if (search && !web_limit) throw new AeonError('invalid_input', { field: 'web_limit', zh: '開放搜尋時，請至少給一次查詢。', en: 'must be positive when search is enabled' });
@@ -116,13 +120,13 @@ export async function createExploration(ctx, input) {
     const funded = initial_people.reduce((sum, life) => sum + grant + (life.enabled ? life.continuous ? step_limit : life.remaining : 0), 0);
     const value = {
       id, funded, resident_ids, minutes, wrap_minutes: Math.min(minutes / 10, 10), step_limit, steps_used: 0,
-      parallelism, fixed, search, social, compute, grant, grant_used: 0, grants: {}, web_limit, web_used: 0, initial_people, participant_ids: [],
+      parallelism, fixed, search, search_scope, reading_hint, social, compute, grant, grant_used: 0, grants: {}, web_limit, web_used: 0, initial_people, participant_ids: [],
       created_at, expires_at, code_until, started_at: null, wrap_at: null, ends_at: null, ended_at: null,
       settled_at: null, reason: null, last_seen: null,
     };
     value.capabilities = permissions(value);
     tx.insert('settings', { key: name(id), value });
-    tx.event(AEON_LOG, { kind: 'exploration_created', actor: ADMIN, data: { key_id: id, minutes, grant, web_limit, parallelism, search, social, compute } });
+    tx.event(AEON_LOG, { kind: 'exploration_created', actor: ADMIN, data: { key_id: id, minutes, grant, web_limit, parallelism, search, search_scope, social, compute } });
     return { session: publicSession(value, tx.at, (await readAeonState(tx.store)).paused), code };
   });
 }
@@ -279,11 +283,16 @@ export async function timedFor(tx, key, mode) {
 // the cap can close other choices without cancelling this already paid one.
 const publicRead = (decision) => decision?.kind === 'discover' && ['search', 'open'].includes(decision.tool?.action);
 
-export async function dispatchWindow(tx, key, life, row) {
-  const exploration = await timedFor(tx, key, 'dispatch');
+function requireSearchGrant(exploration, key, life, row) {
   if (!exploration?.search || key.scope !== 'life_web' || !life.session?.capabilities.includes('search')) throw new AeonError('life_scope');
   if (!publicRead(row?.decision)) throw new AeonError('life_scope');
+  if ((row.decision.tool.search_scope ?? 'wiki') !== (exploration.search_scope ?? 'wiki')) throw new AeonError('life_scope');
   if (life.owner !== key.id || life.session.exploration !== key.id || row.decision.origin?.exploration !== key.id || row.author !== key.id) throw new AeonError('life_scope');
+}
+
+export async function dispatchWindow(tx, key, life, row) {
+  const exploration = await timedFor(tx, key, 'dispatch');
+  requireSearchGrant(exploration, key, life, row);
   if (row.receipt || life.pending_id !== row.action_id || life.resident_id !== row.resident_id || row.generation !== life.generation) throw new AeonError('life_stale');
   if (!(exploration.web_used > 0 && exploration.web_used <= exploration.web_limit)) throw new AeonError('web_limit');
   const deadline = Math.min(tx.validUntil, Date.parse(life.lease_until));

@@ -40,7 +40,7 @@ export async function adminSpace(root, request, path) {
     throw new AeonError('space_unavailable');
   }
   const ctx = forSpace(root, rows, selection(request));
-  if (ctx.research && path.startsWith('/api/explorations')) throw new AeonError('daily_only');
+  if (ctx.research && /^\/api\/(?:explorations|library)(?:\/|$)/.test(path)) throw new AeonError('daily_only');
   if (ctx.research && request.method !== 'GET' && /\/life(?:\/|$)/.test(path)) throw new AeonError('daily_only');
   if (!path.startsWith('/api/space-people')) return { ctx };
   if (!ctx.research) throw new AeonError('research_only');

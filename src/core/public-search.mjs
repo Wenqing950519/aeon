@@ -30,14 +30,15 @@ export function validateQuery(query) {
   return text;
 }
 
-function valid(condition) {
+export function valid(condition) {
   if (!condition) throw new AeonError('search_unavailable');
 }
 
 // Cap actual decoded bytes even when the service omits Content-Length or compresses the response.
-async function readJSON(response, signal) {
+async function limitedBody(response, signal) {
   valid(response.status === 200 && !response.redirected && response.body);
-  valid(/^application\/json(?:;|$)/i.test(response.headers.get('content-type')));
+  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  valid(type === 'application/json');
   valid(Number(response.headers.get('content-length')) <= MAX_BYTES);
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -53,9 +54,7 @@ async function readJSON(response, signal) {
       valid(size <= MAX_BYTES);
       text += decoder.decode(value, { stream: true });
     }
-    const result = JSON.parse(text + decoder.decode());
-    valid(!result.error && !result.errors && result.query);
-    return result.query;
+    return text + decoder.decode();
   } catch (error) {
     cancel();
     throw error;
@@ -65,11 +64,8 @@ async function readJSON(response, signal) {
   }
 }
 
-async function request(params, { fetcher = fetch, language = 'zh', timeout = MAX_WAIT }, collect) {
-  if (language !== 'zh' && language !== 'en') invalid('language', '請選中文或英文。', 'must be zh or en');
+export async function fetchPublic(url, { fetcher = fetch, timeout = MAX_WAIT, body }, collect) {
   valid(Number.isFinite(timeout) && timeout > 0);
-  const origin = 'https://' + language + '.wikipedia.org';
-  const url = origin + '/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', ...params });
   const controller = new AbortController();
   const { signal } = controller;
   let timer;
@@ -77,23 +73,36 @@ async function request(params, { fetcher = fetch, language = 'zh', timeout = MAX
     timer = setTimeout(() => reject(new AeonError('search_unavailable')), Math.min(timeout, MAX_WAIT));
   });
   try {
-    // The Worker supports manual redirects. No Location is followed, and readJSON rejects all 3xx.
+    // Never follow a Location or forward browser state to a search service.
     const response = await Promise.race([expired, fetcher(url, {
-      method: 'GET', redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer', signal,
-      headers: { Accept: 'application/json', 'User-Agent': AGENT },
+      method: body ? 'POST' : 'GET', ...(body && { body }), redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer', signal,
+      headers: { Accept: 'application/json', 'User-Agent': AGENT, ...(body && { 'Content-Type': 'application/json' }) },
     })]);
+    if (response.status === 429) throw new AeonError('search_unavailable', { reason: 'rate_limited' });
     valid(!response.url || response.url === url);
-    const query = await Promise.race([expired, readJSON(response, signal)]);
-    return collect(query, origin);
-  } catch {
+    const raw = await Promise.race([expired, limitedBody(response, signal)]);
+    return collect(raw);
+  } catch (error) {
     controller.abort();
+    if (error instanceof AeonError && error.details.reason === 'rate_limited') throw error;
     throw new AeonError('search_unavailable');
   } finally {
     clearTimeout(timer);
   }
 }
 
-function plain(value, max) {
+async function request(params, { fetcher = fetch, language = 'zh', timeout = MAX_WAIT }, collect) {
+  if (language !== 'zh' && language !== 'en') invalid('language', '請選中文或英文。', 'must be zh or en');
+  const origin = 'https://' + language + '.wikipedia.org';
+  const url = origin + '/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', ...params });
+  return fetchPublic(url, { fetcher, timeout }, (raw) => {
+    const result = JSON.parse(raw);
+    valid(!result.error && !result.errors && result.query);
+    return collect(result.query, origin);
+  });
+}
+
+export function plain(value, max) {
   valid(typeof value === 'string');
   const text = value.replace(/<[^<>]*>/g, '').replace(/[<>]/g, '').replaceAll('&amp;', '&').replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'").replaceAll('&nbsp;', ' ').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();

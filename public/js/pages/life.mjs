@@ -1,6 +1,6 @@
 // 首頁: what AEON is, what to begin with, what waits for the admin, and what happened since the last visit.
 // It shows what is already written down. Looking in never starts or renews a visit of an AI.
-import { pageFrame } from '../components.mjs';
+import { button, pageFrame } from '../components.mjs';
 import { icon } from '../icons.mjs';
 import { isResearch } from '../space.mjs';
 import { h } from '../ui.mjs';
@@ -9,6 +9,7 @@ import { cover, firstGroup } from './home-cover.mjs';
 import { newsPanel, residentsPanel } from './home-news.mjs';
 import { researchHome } from './home-research.mjs';
 import { waiting } from './home-waiting.mjs';
+import library from './library.mjs';
 import { startExploration } from './life-start.mjs';
 
 const TEXT = {
@@ -42,8 +43,10 @@ async function load(ctx) {
 function draw(ctx, data, state) {
   const list = waiting(ctx, data, state);
   const hasNews = data.residents.total > 0 || data.recent.length > 0;
+  const actions = explorationActions(ctx, data.residents.total > 0 && !firstGroup(data));
+  if (!isResearch) actions.push(button(library.title, { icon: library.nav.icon, href: `#${library.route}` }));
   const page = pageFrame({
-    title: TEXT.title, actions: explorationActions(ctx, data.residents.total > 0 && !firstGroup(data)),
+    title: TEXT.title, actions,
     body: isResearch ? researchHome(data, list) : h('div.home', null,
       h('p.home-what.soft', null, TEXT.what),
       h(`div.home-top${list ? '.has-waiting' : ''}`, null, cover(ctx, data), list),

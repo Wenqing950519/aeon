@@ -1,0 +1,81 @@
+{
+  "time": "2026-12-27T20:51:35.182Z",
+  "mode": "disposable local workerd and D1, synthetic reader, real public requests, scripted decisions",
+  "steps": [
+    {
+      "action_id": "read-first",
+      "status": "ok",
+      "summary": "讀了〈如何查證一本書的版本〉第 1 頁，共 3 頁。",
+      "page": 1,
+      "characters": 130
+    },
+    {
+      "action_id": "wide",
+      "status": "ok",
+      "summary": "找到 5 筆摘要，尚未讀取正文",
+      "query": "cooperation and game theory introduction",
+      "count": 5,
+      "sites": [
+        "link.springer.com",
+        "en.wikipedia.org",
+        "www.adambrandenburger.com",
+        "www.sciencedirect.com",
+        "www.cse.cuhk.edu.hk"
+      ],
+      "first": "https://link.springer.com/book/10.1007/978-3-540-72945-7"
+    },
+    {
+      "action_id": "selected",
+      "status": "failed",
+      "summary": "來源沒有回應或內容無法核對，保留待查問題"
+    },
+    {
+      "action_id": "reference",
+      "status": "ok",
+      "summary": "找到 5 筆書目線索，不含原文",
+      "resource": "crossref",
+      "query": "game theory",
+      "count": 5,
+      "sites": [
+        "doi.org",
+        "doi.org",
+        "doi.org",
+        "doi.org",
+        "doi.org"
+      ],
+      "first": "https://doi.org/10.1093/oxfordhb/9780199368815.013.18"
+    },
+    {
+      "action_id": "read-again",
+      "status": "ok",
+      "summary": "讀了〈如何查證一本書的版本〉第 2 頁，共 3 頁。",
+      "page": 2,
+      "characters": 139
+    }
+  ],
+  "resources": [
+    "Crossref",
+    "Open Library",
+    "Project Gutenberg",
+    "arXiv",
+    "MIT OpenCourseWare",
+    "美國國會圖書館",
+    "Z-Library"
+  ],
+  "usage": {
+    "index_queries": 0,
+    "fixed_page_requests": 0,
+    "searches": 2,
+    "page_requests": 1,
+    "pages_read": 0,
+    "cache_hits": 0,
+    "web_failures": 1,
+    "web_pending": 0,
+    "computations": 0,
+    "social_actions": 0
+  },
+  "participated": 1,
+  "independentBooks": true,
+  "siteSearch": "ok",
+  "completed": true
+}

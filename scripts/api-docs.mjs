@@ -99,8 +99,12 @@ const NOTES = {
   'GET /api/spaces': '列出所有紀元及目前選擇。封存後必須先恢復才能操作。',
   'POST /api/spaces': '用 name 建立獨立的研究紀元。名稱不重複，最多 40 個字。',
   'PATCH /api/spaces/:id': '用 name 更名，或以 archived 封存與恢復。紀元一固定保留。',
+  'GET /api/library': '只在紀元一提供。列出在架讀本、學習入口及每位居民的閱讀進度，不含讀本正文。',
+  'GET /api/library/:id': '管理者預覽讀本。以 `?page=2` 選頁，預設第一頁。預覽不會改變居民書籤。',
+  'POST /api/library': '新增讀本或學習入口。有 `text` 時是讀本，最多 32,000 字。沒有正文時必須提供公開的 `source` 網址，`query` 是可選的搜尋提示。',
+  'POST /api/library/:id/archive': '下架自訂項目。保留已讀紀錄與書籤，不再提供閱讀。',
   'GET /api/explorations': '紀元一最近五十場限時活動。時間一律以伺服器為準，過期時補結算。',
-  'POST /api/explorations': '選居民、分鐘數、總步數、平行人數、每人單次加給的步數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。首次成功領取才計時。代碼僅回傳一次。',
+  'POST /api/explorations': '選居民、分鐘數、總步數、平行人數、每人單次加給的步數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。`search_scope` 省略時只查維基百科（`wiki`），`web` 允許跨網站搜尋。`reading_hint` 是本場閱讀方向，選填，最多 240 字。首次成功領取才計時。代碼僅回傳一次。',
   'GET /api/explorations/:id': '本場狀態與管理員專用報告。已確認、待核對與未驗證分開呈現。',
   'POST /api/explorations/:id/renew': '換接入代碼，原連線失效，共用原截止時間及額度。',
   'POST /api/explorations/:id/wrap': '提前收尾，停止新增工作，僅收下已開始的結果。',
@@ -486,8 +490,15 @@ async function tellSpaces(base, { admin, examples }) {
   await record('GET', '/daily');
 }
 
+async function tellLibrary({ admin }) {
+  const { book } = await admin('POST /api/library', [], { title: '看書名頁', text: '先找出作者和譯者。' });
+  await admin('GET /api/library');
+  await admin('GET /api/library/:id', [book.id]);
+  await admin('POST /api/library/:id/archive', [book.id], {});
+}
+
 async function tellExploration({ admin }, resident) {
-  const request = { resident_ids: [resident], minutes: 240, grant: 4, step_limit: 4, parallelism: 1, web_limit: 2, search: true, social: false, compute: true };
+  const request = { resident_ids: [resident], minutes: 240, grant: 4, step_limit: 4, parallelism: 1, web_limit: 2, search: true, search_scope: 'web', reading_hint: '同一本書有幾種譯本？', social: false, compute: true };
   const visit = await admin('POST /api/explorations', [], request);
   visit.code = '<已隱去>';
   const params = [visit.session.id];
@@ -514,6 +525,7 @@ async function collectExamples() {
     await tellRestore(base, story);
     await tellSpaces(base, story);
     await tellExploration(story, first);
+    await tellLibrary(story);
     return { ...story.examples, ...(await tellSignIn()) };
   } finally {
     base.store.close();

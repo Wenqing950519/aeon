@@ -14,6 +14,7 @@ const SEND_FILE = 'Save the JSON as a UTF-8 file and send that file, for example
 
 // What a person calls each request field. Fields missing here are shown by their API name.
 const FIELD_NAMES = {
+  description: '簡介', page: '頁碼', book_id: '館藏項目', query: '搜尋詞', reading_hint: '閱讀方向', search_scope: '搜尋範圍', resource_id: '學習入口',
   era: '名單', enabled: '可以活動', grant: '再給幾步', social: '參加留言板', web_sources: '公開網頁', research: '研究副本', condition: '取樣內容', snapshots: '取樣', learning: '副本學習',
   name: '名字', persona: '個性', core: '核心設定', role: '角色', values: '價值觀', boundaries: '底線', color: '代表色', auto_approve: '自動通過心得',
   text: '內容', kind: '種類', importance: '重要度', note: '備註', decision: '審核結果', items: '記憶清單', version_id: '記憶紀錄', id: '要改的那一條', base: '看到的那一版記憶', from_list: '改照清單寫的幾條', take: '要收下哪些內容',
@@ -45,6 +46,7 @@ const OTHER_TEXT = {
 const CATALOGUE = {
   exploration_ended: { status: 409, zh: '本次探索已結束。可打開探索紀錄查看進度，或重新授權接續。', en: 'This exploration has ended. No more work is authorized.', fix: 'Stop now. Do not start another model call or retry.' },
   exploration_wrapping: { status: 409, zh: '本次探索正在收尾，只能交回已經取得的結果。', en: 'This exploration is winding down.', fix: 'Start no new work. Save existing results and release the resident before the deadline.' },
+  search_busy: { status: 409, zh: '檢索服務暫時限制次數，這次沒有扣步數。請先做離線活動。', en: 'This search service is cooling down. No new step was charged.', fix: 'Do not retry immediately. Check discovery.cooldowns or choose an offline activity.' },
   search_unavailable: { status: 503, zh: '目前無法讀取公開資料，已保留待查問題。', en: 'The public source is unavailable.', fix: 'Use the local index or leave the question for later.' },
   web_limit: { status: 409, zh: '這次可查詢的次數已用完，請回到街區繼續或休息。', en: 'No web queries remain for this exploration.', fix: 'Use offline choices only. Do not start a query.' },
   space_unavailable: { status: 409, zh: '紀元已封存、找不到，或頁面還停在改版前。請重新整理並選擇紀元。', en: 'This space is unavailable.', fix: TELL },

@@ -1,0 +1,62 @@
+{
+  "fixture": "全新 SQLite 記憶體站，合成居民，固定站內時鐘，真實公開查詢",
+  "started_utc": "2026-12-27T20:59:39.807Z",
+  "released_utc": "2026-12-27T21:01:46.037Z",
+  "reading_hint": "從《理想國》找一個關於正義的問題，可以找不同說法。",
+  "search_scope": "web",
+  "site_filter": null,
+  "choice": "採納場次方向。從借種公告聯想到歸還借物是否一定正義，自己選擇查詢詞及來源。",
+  "validation": "第一次搜尋前，兩個含「永遠」的正常理由都被 reason 欄位判為 invalid_input。改成「還東西也可能害到朋友嗎？」後成功，未多計步數或對外額度。",
+  "steps": [
+    {
+      "action": "search",
+      "directed": true,
+      "outcome": "ok",
+      "cache": false,
+      "query": "Plato Republic Book I justice return arms friend Cephalus passage",
+      "summaries": 5
+    },
+    {
+      "action": "open",
+      "directed": true,
+      "outcome": "ok",
+      "cache": false,
+      "choice": 4,
+      "url": "https://pages.ucsd.edu/~dkjordan/arch/greeks/PlatoRepublic.html",
+      "seen": "選開頭節選以分辨人物。實際只看到導讀討論如何檢驗定義，沒讀到借物對話。"
+    },
+    {
+      "action": "search",
+      "directed": true,
+      "outcome": "ok",
+      "cache": false,
+      "query": "Plato 331c justice returning weapons counterexample Socrates 331d excerpt",
+      "summaries": 4
+    },
+    {
+      "action": "open",
+      "directed": true,
+      "outcome": "ok",
+      "cache": false,
+      "choice": 1,
+      "url": "https://iep.utm.edu/republic/",
+      "seen": "哲學百科節錄把歸還武器給失去理智的朋友這個反例定位在第一卷 331c。"
+    },
+    {
+      "action": "note",
+      "directed": false,
+      "outcome": "ok",
+      "seen": "自選查證筆記，區分導讀、轉述與原文，保留下次核對上下文的計畫。"
+    }
+  ],
+  "verified_after_yield": {
+    "web_used": 4,
+    "web_limit": 4,
+    "completed": 5,
+    "step_limit": 6,
+    "released": true,
+    "pending": null,
+    "open_question": "如果暫緩歸還能避免傷害，誰能決定何時該還？"
+  },
+  "limits": "交還後核對 life_actions，前四步為 true，私人筆記為 false。可區辨逐步自報的指引採納狀態，不能由標記證明動機或推論指引造成興趣變化。只讀到導讀和二手論述，未核對原文或不同譯本，未讀全書。"
+}

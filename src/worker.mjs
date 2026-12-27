@@ -9,6 +9,7 @@ import KIT_AEON from '../kit/aeon.py';
 import KIT_RUNNER from '../kit/runner.py';
 import { createAeon } from './core/aeon.mjs';
 import { settleExplorations } from './core/exploration.mjs';
+import { retrievalClient } from './core/web-search.mjs';
 import { dailySpace } from './core/spaces.mjs';
 import { createHandler } from './http/handler.mjs';
 import { plain, withPublicHeaders } from './http/respond.mjs';
@@ -17,7 +18,7 @@ import { openD1Store } from './store/d1.mjs';
 const KIT = { 'aeon.py': KIT_AEON, 'runner.py': KIT_RUNNER, 'AGENTS.md': KIT_AGENTS, 'README.md': KIT_README };
 
 const buildHandler = (env) => createHandler({
-  ctx: createAeon({ store: openD1Store(env.DB) }),
+  ctx: { ...createAeon({ store: openD1Store(env.DB) }), fetcher: retrievalClient(env.AEON_SEARCH_KEY) },
   // Written here and not read from a setting: were it ever missing, the handler would think it is local and trust everyone.
   mode: 'public',
   publicHost: env.AEON_HOST,

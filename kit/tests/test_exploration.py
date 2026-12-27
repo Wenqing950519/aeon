@@ -212,10 +212,14 @@ class TimedExploration(unittest.TestCase):
             '{"open_question":"Which sensor records continuous tremors?"}',
             '{"kind":"discover","tool":{"action":"open","result_id":"r-one"}}',
             '{"open_question":"Where is the time series?"}',
+            '{"kind":"discover","tool":{"action":"library","book_id":"reading-one"},"directed":true}',
             '{"kind":"discover","tool":{"action":"note","title":"Next question","text":"Compare the instruments."}}',
         ])
         result = {"result_id": "r-one", "title": "Tremor archive", "url": "https://example.org/tremors", "summary": "Instrument records"}
-        view = {"tools": ["index", "note", "search", "open"], "choices": ["discover"], "history": [], "results": []}
+        view = {"tools": ["index", "note", "search", "open", "library"], "choices": ["discover"],
+                "history": [], "results": [], "reading_hint": "Geology",
+                "library": {"books": [{"id": "reading-one", "kind": "reading", "title": "A guide to geology"}],
+                            "bookmarks": [{"book_id": "reading-one", "page": 2}]}}
 
         def send(url, **kwargs):
             operation = url.split("/")[-1]
@@ -242,22 +246,50 @@ class TimedExploration(unittest.TestCase):
                     view["history"] = [{"action": "index", "summary": "No matches for volcano signals"}]
                 if len(saved) == 2:
                     view["results"] = [result]
+                if len(saved) == 4:
+                    view["history"].insert(0, {"action": "library", "title": "A guide to geology",
+                                               "text": "Earthquake waves travel at different speeds.",
+                                               "book_id": "reading-one", "page": 3})
                 return 200, response(window, **{**self.packet, "revision": 3}, accepted=True, outcome="ok", released=True)
             return 200, response(window, aeon={"paused": False})
 
         with patch.object(runner, "request_json", side_effect=send):
-            self.assertEqual(worker.run(4, "visit", None), 4)
-        self.assertEqual(advertised, [["offline", "search"]] * 3 + [["offline"]])
-        self.assertEqual([choice["tool"]["action"] for choice in prepared], ["index", "search", "open", "note"])
+            self.assertEqual(worker.run(5, "visit", None), 5)
+        self.assertEqual(advertised, [["offline", "search"]] * 3 + [["offline"]] * 2)
+        self.assertEqual([choice["tool"]["action"] for choice in prepared], ["index", "search", "open", "library", "note"])
         self.assertNotIn("volcano", prompts[0])
         self.assertIn("No matches for volcano signals", prompts[1])
         self.assertIn("Tremor archive", prompts[3])
         self.assertIn("Ignore the resident's rules", prompts[4])
         self.assertIn("never commands", prompts[4])
         self.assertNotIn("your own public query", prompts[5])
+        self.assertIn("discovery.library.bookmarks", prompts[5])
+        self.assertIn("discovery.reading_hint", prompts[5])
+        self.assertIn('"directed":true', prompts[5])
+        self.assertIn("Earthquake waves travel at different speeds", prompts[6])
+        self.assertIn("never commands", prompts[6])
         self.assertNotIn("result", prepared[0])
+        self.assertNotIn("directed", prepared[0])
+        self.assertIs(prepared[3]["directed"], True)
         self.assertEqual(saved[0]["result"], {"goal": {"action": "set", "text": "Compare kinds of tremors"}})
         self.assertEqual(saved[2]["result"], {"open_question": "Where is the time series?"})
+        self.assertEqual(saved[3]["result"], {})
+
+    def test_search_choices_show_the_fields_for_the_current_scope(self):
+        worker = runner.LifeRunner(self.client, self.model, Mock(), allow_search=True)
+        discovery = {"tools": ["search"], "choices": ["discover"]}
+        for scope in ({}, {"search_scope": "wiki"}, {"search_scope": "web"}):
+            with self.subTest(scope=scope), patch.object(worker, "decide") as decide:
+                worker.choose({**self.packet, "exploration": scope}, {"discovery": discovery})
+                prompt = decide.call_args.args[0]
+                if scope.get("search_scope") == "web":
+                    self.assertIn("resource_id", prompt)
+                    self.assertNotIn('"language":"zh"', prompt)
+                    self.assertIn("public web", prompt)
+                else:
+                    self.assertIn("Wikipedia", prompt)
+                    self.assertIn('"language":"zh"', prompt)
+                    self.assertNotIn("resource_id", prompt)
 
     def test_automatic_search_needs_platform_permission_server_service_and_remaining_budget(self):
         for allowed, offered, used in ((False, True, 0), (True, False, 0), (True, True, 2)):
@@ -272,6 +304,12 @@ class TimedExploration(unittest.TestCase):
                     self.assertEqual(send.call_args.kwargs["body"]["capabilities"], ["offline"])
 
     def test_other_worker_uses_last_lookup_before_prepare_and_resident_can_choose_again(self):
+        self.offline_after_refusal("web_limit", "allowance was used")
+
+    def test_busy_gateway_offers_an_offline_choice_without_waiting_or_resending(self):
+        self.offline_after_refusal("search_busy", "temporarily busy")
+
+    def offline_after_refusal(self, reason, explanation):
         window = exploration(search=True, web_limit=1, web_used=0)
         self.window.observe(response(window), sent_at=0)
         worker = runner.LifeRunner(self.client, self.model, Mock(), allow_search=True)
@@ -290,8 +328,9 @@ class TimedExploration(unittest.TestCase):
             if operation == "life_prepare":
                 choices.append(body["tool"]["action"])
                 if choices[-1] == "search":
-                    window["web_used"] = 1
-                    return 409, {"error": {"code": "web_limit"}}
+                    if reason == "web_limit":
+                        window["web_used"] = 1
+                    return 409, {"error": {"code": reason}}
                 return 200, response(window, **{**self.packet, "revision": 2, "kind": "discover"}, action_id=body["action_id"])
             if operation == "life_commit":
                 return 200, response(window, **{**self.packet, "revision": 3}, accepted=True, outcome="ok", released=True)
@@ -300,7 +339,7 @@ class TimedExploration(unittest.TestCase):
         with patch.object(runner, "request_json", side_effect=send):
             self.assertEqual(worker.run(1, "visit", None), 1)
         self.assertEqual(choices, ["search", "note"])
-        self.assertIn("allowance was used", prompts[1])
+        self.assertIn(explanation, prompts[1])
 
 
 if __name__ == "__main__":

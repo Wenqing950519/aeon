@@ -34,6 +34,19 @@ def use_connection(url, code):
         assert packet["discovery"]["status"] == "ok"
 
 
+def read_library(url, code):
+    key = agent(url, "connect", {"code": code})["key"]
+    packet = agent(url, "life_next", {"request_id": "reading", "max_steps": 1, "capabilities": ["offline"]}, key)
+    book = next(book for book in packet["discovery"]["library"]["books"] if book["kind"] == "reading")
+    action = "read-one-page"
+    tool = {"action": "library", "book_id": book["id"], "page": 2}
+    work = agent(url, "life_prepare", dict(**address(packet), action_id=action, kind="discover", tool=tool,
+                                           reason="想核對版本。", intent="閱讀第二頁。"), key)
+    result = agent(url, "life_commit", dict(**address(work), action_id=action, result={}), key)
+    assert result["discovery"]["status"] == "ok" and result["discovery"]["page"] == 2
+    return book["title"]
+
+
 def replay_sources(page):
     """Renderer fixture only. No article or credential leaves the test browser."""
     proof = page.evaluate("""async () => {
@@ -41,18 +54,39 @@ def replay_sources(page):
         const hit = {title:'測試條目',url:'https://zh.wikipedia.org/?curid=3',date:'2026-12-01',
                      summary:'<b>測試摘要</b>'}
         const draw = data => discoveryRecord({decision:{tool:{action:data.action}},result:{discovery:{...data,status:'ok'}}})
-        const search = draw({action:'search', results:[hit,{...hit,url:'https://example.org'}]})
-        const article = draw({...hit,action:'open',cache:true,text:'測試正文'})
+        const links = ['https://example.org/paper?q=1', 'javascript:alert(1)', 'http://example.org/',
+                       'https://127.0.0.1/private', 'https://demo.internal/', 'https://name:password@example.org/']
+        const search = draw({action:'search', results:[hit,...links.map(url => ({...hit,url}))]})
+        const article = draw({...hit,url:links[0],action:'open',cache:true,text:'測試正文'})
+        const library = draw({action:'library',book_id:'book-test',title:'地方志',page:2,pages:3,text:'圖書館節錄'})
         return {
             text: search.textContent, body: article.textContent,
             links: Array.from(search.querySelectorAll('a'), a=>a.href),
+            articleLink: article.querySelector('a')?.href,
+            library: library.textContent,
             inert: !search.querySelector('b'),
         }
     }""")
     assert proof["inert"] and "只看過摘要" in proof["text"] and "已讀取正文" in proof["body"]
     assert "測試正文" in proof["body"] and "取自快取" in proof["body"]
     assert "維基百科貢獻者" in proof["text"]
-    assert proof["links"] == ["https://zh.wikipedia.org/?curid=3", "https://creativecommons.org/licenses/by-sa/4.0/"]
+    assert proof["links"] == ["https://zh.wikipedia.org/?curid=3", "https://creativecommons.org/licenses/by-sa/4.0/",
+                              "https://example.org/paper?q=1"]
+    assert proof["articleLink"] == "https://example.org/paper?q=1"
+    assert all(text in proof["library"] for text in ["圖書館閱讀", "地方志", "第 2 頁", "圖書館節錄"])
+
+
+def brief_directions(page):
+    proof = page.evaluate("""async () => {
+        const { explorationBrief } = await import('/js/exploration-brief.mjs');
+        const session = {search:true,web_limit:8,resident_ids:['one'],reading_hint:'私人閱讀題目'};
+        const brief = search_scope => explorationBrief({...session,search_scope},null,location.origin);
+        return { web:brief('web'), legacy:brief(), offline:explorationBrief({...session,search:false},null,location.origin) };
+    }""")
+    assert all(text in proof["web"] for text in ["外部檢索服務", "公開主題", "resource_id", "result_id", "discovery.reading_hint"])
+    assert "私人閱讀題目" not in proof["web"]
+    assert "維基百科" in proof["legacy"] and "外部檢索服務" not in proof["legacy"]
+    assert "discovery.library.books" in proof["offline"] and "外部檢索服務" not in proof["offline"]
 
 
 def run():
@@ -85,11 +119,20 @@ def run():
         expect(page.get_by_text("最多 72 步", exact=False)).to_be_visible()
         fits()
         page.screenshot(path=OUT / "explore-24.png", animations="disabled")
+        direction = page.locator("[name=reading_hint]")
+        expect(direction).to_have_value("")
+        direction_text = "博弈論、《理想國》，也找找不同看法"
+        direction.fill(direction_text)
         page.get_by_text("本場能力與額度", exact=True).click()
+        scope = page.locator("[name=search_scope]")
+        expect(scope).to_be_hidden()
         for name in ["search", "social", "compute"]:
             box = page.locator(f"dialog input[name={name}]")
             expect(box).not_to_be_checked()
             box.check()
+        expect(scope).to_have_value("web")
+        expect(page.get_by_text("外部檢索服務", exact=False).first).to_be_visible()
+        scope.select_option("wiki")
         expect(submit).to_be_disabled()
         page.locator("input[name=web_limit]").fill("6")
         expect(submit).to_be_enabled()
@@ -99,6 +142,7 @@ def run():
             click("建立本次連線並複製提示詞")
         made = resp.value.json()
         assert all(made["session"][name] for name in ["search", "social", "compute"])
+        assert made["session"]["search_scope"] == "wiki" and made["session"]["reading_hint"] == direction_text
         assert made["session"]["minutes"] == 240 and not made["session"]["started_at"]
         page.get_by_text("等待雲端接入", exact=True).first.wait_for()
         assert page.evaluate("code => window.copied.includes(code) && !JSON.stringify(localStorage).includes(code)", made["code"])
@@ -143,6 +187,8 @@ def run():
         click("接續這批居民")
         expect(page.locator("input[name=resident_ids]:checked")).to_have_count(24)
         expect(page.locator("input[name=grant]")).to_have_value("0")
+        expect(direction).to_have_value(direction_text)
+        direction.clear()
         click("30 分鐘")
         fits()
         page.screenshot(path=OUT / "explore-next-mobile.png", animations="disabled")
@@ -158,10 +204,16 @@ def run():
         page.get_by_text("本場能力與額度", exact=True).click()
         for name in ["search", "social", "compute"]:
             expect(page.locator(f"input[name={name}]")).not_to_be_checked()
+        expect(scope).to_be_disabled()
+        page.locator("input[name=search]").check()
+        expect(scope).to_have_value("wiki")
+        page.locator("input[name=search]").uncheck()
         page.locator("input[name=step_limit]").fill("5")
         fits()
         expect(page.get_by_text("最多 5 步", exact=False)).to_be_visible()
-        click("建立本次連線並複製提示詞")
+        with page.expect_request(lambda r: r.url.endswith("/api/explorations") and r.method == "POST") as posted:
+            click("建立本次連線並複製提示詞")
+        assert "search_scope" not in posted.value.post_data_json and not posted.value.post_data_json.get("reading_hint")
         page.get_by_text("等待雲端接入", exact=True).first.wait_for()
         click("立即停止")
         click("確認停止")
@@ -189,6 +241,24 @@ def run():
         expect(page.locator("input[name=minutes]")).to_have_value("15")
         expect(page.locator("input[name=grant]")).to_have_value("0")
         replay_sources(page)
+        brief_directions(page)
+        page.locator("input[name=grant]").fill("1")
+        page.get_by_text("本場能力與額度", exact=True).click()
+        page.locator("input[name=search]").check()
+        expect(scope).to_have_value("web")
+        fits()
+        page.locator("input[name=web_limit]").fill("2")
+        with page.expect_response(lambda r: r.url.endswith("/api/explorations") and r.request.method == "POST") as resp:
+            click("建立本次連線並複製提示詞")
+        web = resp.value.json()
+        assert web["session"]["search_scope"] == "web"
+        page.get_by_text("等待雲端接入", exact=True).first.wait_for()
+        expect(page.locator("tr[data-ability=search] th")).to_contain_text("公開網頁")
+        title = read_library(url, web["code"])
+        page.get_by_text("探索已結束", exact=True).first.wait_for(timeout=12000)
+        page.locator("dialog summary").filter(has_text="已參與").first.click()
+        expect(page.locator(".explore-source").filter(has_text=title)).to_contain_text("第 2 頁，共 3 頁")
+        assert api(url, "explorations")["sessions"][0]["web_used"] == 0
         space = api(url, "spaces", {"name": "研究"})["space"]["id"]
         for path in ["overview", "residents"]:
             page.goto(f"{url}/?space={space}#/{path}")

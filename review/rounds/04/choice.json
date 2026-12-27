@@ -1,0 +1,46 @@
+{
+  "environment": "SQLite memory, synthetic resident, fixed fixture clock 2026-12-26T08:00:00Z, live retrieval",
+  "started_utc": "2026-12-27T20:52:27.830Z",
+  "released_utc": "2026-12-27T20:53:21.712Z",
+  "search_scope": "web",
+  "reading_hint": "",
+  "site_filter": null,
+  "origin": "看到可選的星圖主題後，自行想到近地平線的月亮看起來較大。",
+  "search": {
+    "utc": "20:52:45.156Z",
+    "query": "moon illusion horizon why Moon looks bigger",
+    "cache": false,
+    "status": "ok",
+    "summary_candidates": [
+      "https://science.nasa.gov/solar-system/moon/the-moon-illusion-why-does-the-moon-look-so-big-sometimes/",
+      "https://en.wikipedia.org/wiki/Moon_illusion",
+      "https://www.reddit.com/r/explainlikeimfive/comments/s637t6/eli5_why_does_the_moon_appear_bigger_when_closer/",
+      "https://www.scientificamerican.com/article/why-does-the-moon-look-bigger-near-the-horizon/",
+      "https://www.facebook.com/FriendsOfNASA/posts/why-does-the-moon-look-larger-at-the-earths-horizon-we-asked-a-nasa-expert-frien/951634373743674/"
+    ]
+  },
+  "open": {
+    "utc": "20:53:00.482Z",
+    "candidate_number": 1,
+    "cache": false,
+    "status": "ok",
+    "reason": "NASA 摘要提到能用照片測量，想查實際操作。",
+    "excerpt_observation": "節錄指出，固定變焦比較兩張照片的水平寬度，可避開低空月亮在垂直方向略為壓扁的影響。錯覺機制尚未完全釐清。"
+  },
+  "note": {
+    "utc": "20:53:18.872Z",
+    "status": "ok",
+    "private": true,
+    "summary": "分別記錄照片量測和主觀感覺，想另試遮住地景。"
+  },
+  "limits": "僅選讀一篇正文節錄，其他四筆只看摘要。沒有實拍或獨立驗證，無法斷言地景是唯一成因。記憶體站只核對至交還後，未測重啟。",
+  "verified": {
+    "web_limit": 2,
+    "web_used": 2,
+    "steps_used": 3,
+    "completed": 3,
+    "released": true,
+    "pending": null,
+    "open_question": "遮住地景後，人還會把低空的月亮看得更大嗎？"
+  }
+}

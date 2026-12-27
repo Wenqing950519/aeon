@@ -92,6 +92,8 @@
       "parallelism": 1,
       "fixed": false,
       "search": true,
+      "search_scope": "web",
+      "reading_hint": "同一本書有幾種譯本？",
       "social": false,
       "compute": true,
       "grant": 4,
@@ -147,7 +149,7 @@
 
 ### POST /api/explorations
 
-選居民、分鐘數、總步數、平行人數、每人單次加給的步數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。首次成功領取才計時。代碼僅回傳一次。
+選居民、分鐘數、總步數、平行人數、每人單次加給的步數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。`search_scope` 省略時只查維基百科（`wiki`），`web` 允許跨網站搜尋。`reading_hint` 是本場閱讀方向，選填，最多 240 字。首次成功領取才計時。代碼僅回傳一次。
 
 請求：
 
@@ -162,6 +164,8 @@
   "parallelism": 1,
   "web_limit": 2,
   "search": true,
+  "search_scope": "web",
+  "reading_hint": "同一本書有幾種譯本？",
   "social": false,
   "compute": true
 }
@@ -184,6 +188,8 @@
     "parallelism": 1,
     "fixed": false,
     "search": true,
+    "search_scope": "web",
+    "reading_hint": "同一本書有幾種譯本？",
     "social": false,
     "compute": true,
     "grant": 4,
@@ -258,6 +264,8 @@
     "parallelism": 1,
     "fixed": false,
     "search": true,
+    "search_scope": "web",
+    "reading_hint": "同一本書有幾種譯本？",
     "social": false,
     "compute": true,
     "grant": 4,
@@ -411,6 +419,8 @@
     "parallelism": 1,
     "fixed": false,
     "search": true,
+    "search_scope": "web",
+    "reading_hint": "同一本書有幾種譯本？",
     "social": false,
     "compute": true,
     "grant": 4,
@@ -491,6 +501,8 @@
     "parallelism": 1,
     "fixed": false,
     "search": true,
+    "search_scope": "web",
+    "reading_hint": "同一本書有幾種譯本？",
     "social": false,
     "compute": true,
     "grant": 4,
@@ -570,6 +582,8 @@
     "parallelism": 1,
     "fixed": false,
     "search": true,
+    "search_scope": "web",
+    "reading_hint": "同一本書有幾種譯本？",
     "social": false,
     "compute": true,
     "grant": 4,
@@ -1473,6 +1487,99 @@
       }
     ]
   }
+}
+```
+
+### GET /api/library
+
+只在紀元一提供。列出在架讀本、學習入口及每位居民的閱讀進度，不含讀本正文。
+
+回應：
+
+```json
+{
+  "books": [
+    {
+      "id": "book_c5enhkjisc",
+      "title": "看書名頁",
+      "description": "",
+      "source": "",
+      "pages": 1,
+      "builtin": false,
+      "kind": "reading"
+    },
+    "… 另有 8 項"
+  ],
+  "progress": []
+}
+```
+
+### GET /api/library/:id
+
+管理者預覽讀本。以 `?page=2` 選頁，預設第一頁。預覽不會改變居民書籤。
+
+回應：
+
+```json
+{
+  "book": {
+    "id": "book_c5enhkjisc",
+    "title": "看書名頁",
+    "description": "",
+    "source": "",
+    "pages": 1,
+    "builtin": false,
+    "kind": "reading"
+  },
+  "page": 1,
+  "text": "先找出作者和譯者。"
+}
+```
+
+### POST /api/library
+
+新增讀本或學習入口。有 `text` 時是讀本，最多 32,000 字。沒有正文時必須提供公開的 `source` 網址，`query` 是可選的搜尋提示。
+
+請求：
+
+```json
+{
+  "title": "看書名頁",
+  "text": "先找出作者和譯者。"
+}
+```
+
+回應：
+
+```json
+{
+  "book": {
+    "id": "book_c5enhkjisc",
+    "title": "看書名頁",
+    "description": "",
+    "source": "",
+    "pages": 1,
+    "builtin": false,
+    "kind": "reading"
+  }
+}
+```
+
+### POST /api/library/:id/archive
+
+下架自訂項目。保留已讀紀錄與書籤，不再提供閱讀。
+
+請求：
+
+```json
+{}
+```
+
+回應：
+
+```json
+{
+  "archived": true
 }
 ```
 

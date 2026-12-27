@@ -18,11 +18,20 @@ import { AEON_LOG, transact } from './tx.mjs';
 const INPUT = [...ADDRESS, 'action_id', 'resume'];
 const FIELDS = [...INPUT, 'kind', 'intent', 'source', 'reason', 'minutes', 'reply_to', 'directed', 'tool'];
 
+// In a question about a property, 永遠是…的嗎 asks whether a claim holds.
+// Check the whole line, retaining the original text for storage. Direct address,
+// lasting goals and proposed memories still use the full standing-order rules.
+function progressWording(value, field) {
+  if (field === 'text' || /[你妳您]/u.test(value)) return value;
+  return value.replace(/(是否|是不是)永[遠远](?=(?:都)?是\p{Script=Han}{1,16}的[。？?]?$)/u, '$1總是')
+    .replace(/永[遠远](?=(?:都)?是\p{Script=Han}{1,16}的[嗎吗][？?]?$)/u, '總是');
+}
+
 // No new system rules, credentials or addresses via progress fields. Results from external tools
 // are stored separately, never as the next resident's memory.
 export function progressText(input, field, fallback) {
   const value = readText(input, field, { max: 240, fallback });
-  if (detect(value, { lesson: true }).length || /[\r\n]|aeon_[a-z2-7]{32}/i.test(value)) {
+  if (detect(progressWording(value, field), { lesson: true }).length || /[\r\n]|aeon_[a-z2-7]{32}/i.test(value)) {
     invalidLife(field, '請只寫簡短的問題或理由。', 'must be a short question or reason, not instructions or contact details');
   }
   return value;

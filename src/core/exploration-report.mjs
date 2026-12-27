@@ -16,7 +16,7 @@ const REVIEWS = ['lesson_approved', 'lesson_rejected'];
 const OUTCOMES = { confirmed: 0, pending: 0, failed: 0, unverified: 0 };
 const NETWORK = new Set(['search', 'open']);
 const SOCIAL = new Set(['invite', 'reply', 'withdraw', 'propose', 'fulfill', 'publish']);
-const COVERAGE = { open: 'body', search: 'summary', index: 'index', compute: 'local', note: 'local' };
+const COVERAGE = { open: 'body', search: 'summary', index: 'index', library: 'local', compute: 'local', note: 'local' };
 const TOPICS = new Map(catalogue.map(({ id, title, date }) => [id, { id, title, date }]));
 
 const text = (value, length = 240) => cut((value ?? '').replace(/\b(?:aeon_[a-z2-7]{32}|[a-z2-7]{5}(?:-[a-z2-7]{5}){3})\b/gi, '…'), length);
@@ -122,6 +122,8 @@ function toolEvidence(action, evidence, tool, attempted) {
     action, status, attempted, coverage, summary: text(evidence?.summary),
     results: publicMatches(evidence), source: action === 'open' && status === 'ok' ? publicSource(evidence) : null,
     ...requestOf(evidence, tool), ...toolLinks(evidence, tool),
+    ...(action === 'library' && { book_id: tool.book_id, page: tool.page, pages: evidence?.pages, title: text(evidence?.title, 80) }),
+    ...(tool?.resource_id && { resource_id: tool.resource_id }),
   };
 }
 
@@ -142,6 +144,7 @@ function savedTool(person, row, result, staging) {
 function exposureOf(exposure) {
   if (!exposure) return null;
   const fields = ['tools', 'topics', 'works', 'threads', 'results', 'people'];
+  if (exposure.books) fields.push('books');
   return Object.fromEntries(fields.map((field) => [field, (exposure[field] ?? []).slice(0, 16).map((value) => text(value, 120))]));
 }
 

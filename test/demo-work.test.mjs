@@ -228,6 +228,7 @@ const LOOKS = [
 // ---- What never touches the sample ----
 
 const ELSEWHERE = {
+  'the shared daily library is independent of the sample population': ['POST /api/library', 'POST /api/library/:id/archive'],
   'a timed daily connection': ['POST /api/explorations', 'POST /api/explorations/:id/renew', 'POST /api/explorations/:id/wrap', 'POST /api/explorations/:id/stop'],
   'the research space and its independent population': ['POST /api/spaces', 'PATCH /api/spaces/:id', 'POST /api/space-people'],
   'the account': ['POST /api/admin/setup', 'POST /api/admin/login', 'POST /api/admin/logout', 'POST /api/admin/password'],

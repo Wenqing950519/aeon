@@ -32,7 +32,8 @@ async function configure(ctx, buttonNode, previous) {
     if (!life.residents.length) throw new Error('還沒有可選的居民，請先加入居民。');
     const batches = new Map(era.members.map(({ id, batch }) => [id, batch]));
     const residents = life.residents.map((r) => ({ ...r, batch: batches.get(r.resident_id) }));
-    explorationForm(ctx, { ...life, residents }, settings, (made) => showSession(ctx, made.session.id, made));
+    const defaults = previous ?? { ...settings, search: false, reading_hint: '' };
+    explorationForm(ctx, { ...life, residents }, defaults, (made) => showSession(ctx, made.session.id, made));
   });
 }
 
@@ -48,12 +49,13 @@ function waitingText(session) {
 }
 
 function used(session) {
-  const { steps_used, step_limit, funded, grant_used, grant, parallelism, web_used, web_limit } = session;
+  const { steps_used, step_limit, funded, grant_used, grant, parallelism, web_used, web_limit, reading_hint } = session;
   return [
     ['已用步數', `${steps_used} / ${Math.min(funded, step_limit)} 步`],
     grant > 0 && ['其中本場加給', `已用 ${grant_used} 步，每位最多 ${grant} 步`],
     ['同時最多', `${parallelism} 位`],
-    ['網頁查詢', `${web_used} / ${web_limit} 次`],
+    ['網路次數', `${web_used} / ${web_limit} 次`],
+    reading_hint && ['本場閱讀方向', reading_hint],
   ];
 }
 
@@ -170,7 +172,7 @@ function showSession(ctx, id, made) {
     return [
       !ended && button(when ? '更新目前進展' : '查看目前進展', { onclick: ask }),
       !ended && h('p.small.soft', null, when ? `以下進展截至 ${formatDate(when)}。` : '查看進展可核對接通紀錄與實際使用次數。'),
-      capabilityTable(snapshot?.report.capabilities ?? session.capabilities ?? {}),
+      capabilityTable(snapshot?.report.capabilities ?? session.capabilities ?? {}, session.search_scope),
       snapshot && explorationReport(snapshot.report, ended),
     ];
   }

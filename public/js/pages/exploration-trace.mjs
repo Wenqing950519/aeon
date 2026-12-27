@@ -3,7 +3,7 @@ import { facts } from '../components.mjs';
 import { formatDate, h } from '../ui.mjs';
 
 const actions = {
-  index: '查離線索引', note: '留私人筆記', compute: '隔離運算', search: '公開搜尋', open: '開啟正文',
+  index: '查離線索引', library: '圖書館閱讀', note: '留私人筆記', compute: '隔離運算', search: '公開搜尋', open: '開啟正文',
   invite: '邀請合作', reply: '回應邀請', withdraw: '退出合作', propose: '提出提案', fulfill: '履行約定', publish: '公開作品',
 };
 const coverage = { summary: '只看過摘要', body: '已讀取正文', reported: '由工具回報' };
@@ -13,10 +13,21 @@ const entry = (label, value) => value && h('p.small.soft', null, label, ' · ', 
 const external = (href, title) => h('a.link', { href, target: '_blank', rel: 'noopener noreferrer' }, title);
 const dateOf = (value) => value && (value.length === 10 ? value : formatDate(value));
 
+function publicLink(value) {
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value) || /[\\\s]/u.test(value)) return null;
+  const url = URL.parse(value);
+  if (!url || url.username || url.password || url.port) return null;
+  const host = url.hostname.replace(/\.$/, '');
+  if (!/^[a-z\d.-]+\.[a-z][a-z\d-]+$/i.test(host) || /\.(local|localhost|localdomain|internal|lan|home|arpa|onion|test|invalid|example)$/i.test(host)) return null;
+  return url.href;
+}
+
 function reference(hit) {
   const { title, date, url, summary } = hit;
-  const wiki = /^https:\/\/(?:en|zh)\.wikipedia\.org\/\?curid=[1-9]\d*$/.test(url);
-  return h('div.stack-tight', null, wiki ? external(url, title || '查看原文') : h('strong', null, title),
+  const href = hit.kind === 'bibliography' && !url?.startsWith('https://doi.org/') ? null : publicLink(url);
+  const wiki = /^https:\/\/(?:en|zh)\.wikipedia\.org\/\?curid=[1-9]\d*$/.test(href);
+  return h('div.stack-tight', null, href ? external(href, title || '查看原文') : h('strong', null, title),
+    hit.kind === 'bibliography' && h('p.tiny.soft', null, '書目線索，尚未讀取原文'),
     date && h('p.small.soft', null, dateOf(date)),
     summary && h('p.small', null, summary),
     wiki && h('p.tiny.soft', null, '維基百科貢獻者，純文字節錄，已省略格式並截短。', external('https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0')));
@@ -35,14 +46,17 @@ export function discoveryRecord({ decision, result }) {
   if (!data) return null;
   const tool = decision.tool;
   const page = data.action === 'open' && data.status === 'ok';
+  const book = data.action === 'library' && data.status === 'ok';
   const hits = data.hits?.map((hit) => ({ ...hit, summary: hit.text }));
   const visible = {
-    ...data, title: tool.title, answer: tool.answer, source: page && data, results: hits ?? data.results ?? [],
+    ...data, title: page ? null : data.title ?? tool.title, answer: tool.answer,
+    source: page ? data : book && data.url && { url: data.url, title: '查看原始來源' },
+    results: hits ?? data.results ?? [],
     coverage: { search: 'summary', open: 'body' }[data.action],
   };
   return h('div.stack', null,
     discoveryLine(visible, new Map()),
-    page && h('p', null, data.text),
+    (page || book) && h('p', null, data.text),
     tool.text && h('p', null, tool.text),
     tool.action === 'compute' && facts([
       ['輸入資料', calculation(tool.data)], ['計算步驟', tool.program.split('\n').map((line) => h('p', null, line))],
@@ -62,21 +76,22 @@ function cooperation(data, names) {
 }
 
 function discoveryLine(data, names) {
-  const { action, query, cache, fetched_at: at, summary, results, source, title } = data;
-  const label = status[data.status] ?? (action === 'search' && !results.length ? '沒有結果' : coverage[data.coverage]);
+  const { action, query, cache, fetched_at: at, summary, results, source, title, page, pages } = data;
+  const label = status[data.status] ?? (action === 'search' && !results?.length ? '沒有結果' : coverage[data.coverage]);
+  const reading = action === 'library' && page > 0 && `第 ${page} 頁${pages > 0 ? `，共 ${pages} 頁` : ''}`;
   return h('div.explore-source.stack', null,
     h('strong', null, [actions[action], label, cache === true && '取自快取'].filter(Boolean).join(' · ')),
     entry('查詢', query), entry('取得時間', dateOf(at)),
-    title && h('strong', null, title), cooperation(data, names),
-    summary && h('p', null, summary),
+    title && h('strong', null, title), entry('閱讀進度', reading), cooperation(data, names),
+    summary && !reading && h('p', null, summary),
     source && reference(source),
     results?.map(reference));
 }
 
 function visibleBefore({ exposure, topics }) {
   if (!exposure) return null;
-  const { tools, works, threads, results, people } = exposure;
-  const counts = [[works, '件作品'], [threads, '則討論'], [results, '筆搜尋結果'], [people, '位居民']]
+  const { tools, books, works, threads, results, people } = exposure;
+  const counts = [[books, '筆館藏'], [works, '件作品'], [threads, '則討論'], [results, '筆搜尋結果'], [people, '位居民']]
     .filter(([list]) => list?.length).map(([list, unit]) => `${list.length} ${unit}`);
   return [
     entry('當時可用', tools?.map((tool) => actions[tool]).filter(Boolean).join('、')),

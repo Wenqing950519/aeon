@@ -18,6 +18,7 @@ import { home } from '../core/home.mjs';
 import { lab, overview } from '../core/lab.mjs';
 import { listLessons } from '../core/lesson-lists.mjs';
 import { reviewLesson, reviewLessons } from '../core/lessons.mjs';
+import { addBook, archiveBook, listLibrary, previewBook } from '../core/library.mjs';
 import { changeEra, createEra, eraDetail, listEras } from '../core/eras.mjs';
 import { configureLife, lifeDetail, lifeOverview } from '../core/life-state.mjs';
 import { sharedDiscoveries } from '../core/life-board.mjs';
@@ -127,6 +128,10 @@ export const ADMIN_ROUTES = [
   ...['import', 'extract', 'rename', 'delete'].map((op) =>
     ['POST', `/api/eras/:id/${op}`, ({ ctx, params: [id], body }) => changeEra(ctx, id, op, body)]),
   ['GET', '/api/life', ({ ctx }) => lifeOverview(ctx)],
+  ['GET', '/api/library', ({ ctx }) => listLibrary(ctx)],
+  ['GET', '/api/library/:id', ({ ctx, params: [id], query }) => previewBook(ctx, id, query.get('page'))],
+  ['POST', '/api/library', ({ ctx, body }) => addBook(ctx, body)],
+  ['POST', '/api/library/:id/archive', ({ ctx, params: [id], body }) => archiveBook(ctx, id, body)],
   ['POST', '/api/life/parallelism', ({ ctx, body }) => setDistrictLimit(ctx, body)],
   ['GET', '/api/life/board', ({ ctx, query }) => sharedDiscoveries(ctx, query.get('demo') === '1', query.get('thread'))],
   ['POST', '/api/life', ({ ctx, body }) => configureLife(ctx, body)],
