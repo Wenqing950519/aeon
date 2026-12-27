@@ -52,7 +52,7 @@ function used(session) {
   const { steps_used, step_limit, funded, grant_used, grant, parallelism, web_used, web_limit, reading_hint } = session;
   return [
     ['已用步數', `${steps_used} / ${Math.min(funded, step_limit)} 步`],
-    grant > 0 && ['其中本場加給', `已用 ${grant_used} 步，每位最多 ${grant} 步`],
+    !session.time_first && grant > 0 && ['其中本場加給', `已用 ${grant_used} 步，每位最多 ${grant} 步`],
     ['同時最多', `${parallelism} 位`],
     ['網路次數', `${web_used} / ${web_limit} 次`],
     reading_hint && ['本場閱讀方向', reading_hint],

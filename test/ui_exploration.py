@@ -89,10 +89,38 @@ def brief_directions(page):
     assert "discovery.library.books" in proof["offline"] and "外部檢索服務" not in proof["offline"]
 
 
+def time_first(browser):
+    with server() as url:
+        for i in range(24):
+            api(url, "residents", {"name": f"新居民 {i + 1}"})
+        page = browser.new_page(viewport={"width": 1280, "height": 900}, color_scheme="dark")
+        page.add_init_script("navigator.clipboard.writeText = async text => { window.copied = text }")
+        page.goto(f"{url}/#/overview")
+        page.get_by_role("button", name="開始限時探索", exact=True).click()
+        page.get_by_role("button", name="2 小時", exact=True).click()
+        expect(page.locator("input[name=resident_ids]:checked")).to_have_count(24)
+        expect(page.locator("input[name=grant]")).to_be_hidden()
+        expect(page.locator("input[name=step_limit]")).to_be_hidden()
+        page.locator("dialog").screenshot(path=OUT / "time-first.png", animations="disabled")
+        page.set_viewport_size({"width": 360, "height": 740})
+        with page.expect_response(lambda r: r.url.endswith("/api/explorations") and r.request.method == "POST") as resp:
+            page.locator("dialog button[type=submit]").click()
+        made = resp.value.json()
+        s = made["session"]
+        assert s["time_first"] and s["minutes"] == 120 and s["web_limit"] == 0
+        assert s["funded"] == s["step_limit"] == 1000 and not s["started_at"]
+        read_library(url, made["code"])
+        active = api(url, "explorations")["sessions"][0]
+        assert active["status"] == "active" and active["steps_used"] == 1
+        api(url, f"explorations/{s['id']}/stop", {})
+        page.close()
+
+
 def run():
     OUT.mkdir(exist_ok=True, parents=True)
     with server() as url, sync_playwright() as pl:
         browser = launch(pl)
+        time_first(browser)
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         errors = []
         details = []
@@ -114,16 +142,20 @@ def run():
         click("開始限時探索")
         expect(page.locator("input[name=resident_ids]:checked")).to_have_count(24)
         submit = page.locator("dialog button[type=submit]")
-        expect(submit).to_be_disabled()
-        page.locator("input[name=grant]").fill("3")
-        expect(page.get_by_text("最多 72 步", exact=False)).to_be_visible()
+        expect(submit).to_be_enabled()
+        expect(page.locator("input[name=grant]")).to_be_hidden()
+        expect(page.locator("input[name=step_limit]")).to_be_hidden()
         fits()
         page.screenshot(path=OUT / "explore-24.png", animations="disabled")
         direction = page.locator("[name=reading_hint]")
         expect(direction).to_have_value("")
         direction_text = "博弈論、《理想國》，也找找不同看法"
         direction.fill(direction_text)
-        page.get_by_text("本場能力與額度", exact=True).click()
+        page.get_by_text("進階設定", exact=True).click()
+        page.locator("input[name=grant]").fill("0")
+        expect(submit).to_be_disabled()
+        page.locator("input[name=grant]").fill("3")
+        expect(page.get_by_text("最多 72 步", exact=False)).to_be_visible()
         scope = page.locator("[name=search_scope]")
         expect(scope).to_be_hidden()
         for name in ["search", "social", "compute"]:
@@ -186,7 +218,7 @@ def run():
         page.screenshot(path=OUT / "explore-report-mobile.png", animations="disabled")
         click("接續這批居民")
         expect(page.locator("input[name=resident_ids]:checked")).to_have_count(24)
-        expect(page.locator("input[name=grant]")).to_have_value("0")
+        expect(page.locator("input[name=grant]")).to_have_value("")
         expect(direction).to_have_value(direction_text)
         direction.clear()
         click("30 分鐘")
@@ -200,8 +232,7 @@ def run():
         page.get_by_text("檢查或更改參與居民", exact=True).click()
         click("自訂")
         page.locator("input[name=minutes]").fill("15")
-        page.locator("input[name=grant]").fill("8")
-        page.get_by_text("本場能力與額度", exact=True).click()
+        page.get_by_text("進階設定", exact=True).click()
         for name in ["search", "social", "compute"]:
             expect(page.locator(f"input[name={name}]")).not_to_be_checked()
         expect(scope).to_be_disabled()
@@ -219,6 +250,7 @@ def run():
         click("確認停止")
         page.get_by_text("未啟動", exact=False).first.wait_for()
         newest, old = api(url, "explorations")["sessions"]
+        assert newest["time_first"] and newest["funded"] == 5
         assert len(newest["resident_ids"]) == 1 and newest["minutes"] == 15 and newest["step_limit"] == 5
         page.goto(f"{url}/?space=daily#/overview?exploration={old['id']}")
         page.get_by_text("探索已結束", exact=True).first.wait_for()
@@ -239,14 +271,14 @@ def run():
         click("開始限時探索")
         expect(page.locator("input[name=resident_ids]:checked")).to_have_count(1)
         expect(page.locator("input[name=minutes]")).to_have_value("15")
-        expect(page.locator("input[name=grant]")).to_have_value("0")
+        expect(page.locator("input[name=grant]")).to_have_value("")
         replay_sources(page)
         brief_directions(page)
-        page.locator("input[name=grant]").fill("1")
-        page.get_by_text("本場能力與額度", exact=True).click()
+        page.get_by_text("進階設定", exact=True).click()
         page.locator("input[name=search]").check()
         expect(scope).to_have_value("web")
         fits()
+        page.locator("input[name=step_limit]").fill("1")
         page.locator("input[name=web_limit]").fill("2")
         with page.expect_response(lambda r: r.url.endswith("/api/explorations") and r.request.method == "POST") as resp:
             click("建立本次連線並複製提示詞")

@@ -81,6 +81,7 @@
   "sessions": [
     {
       "id": "timed_gi5ap43ogp",
+      "time_first": false,
       "funded": 9,
       "resident_ids": [
         "res_g6bll3c3uw"
@@ -149,7 +150,7 @@
 
 ### POST /api/explorations
 
-選居民、分鐘數、總步數、平行人數、每人單次加給的步數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。`search_scope` 省略時只查維基百科（`wiki`），`web` 允許跨網站搜尋。`reading_hint` 是本場閱讀方向，選填，最多 240 字。首次成功領取才計時。代碼僅回傳一次。
+選居民及分鐘數。`time_first: true` 時共用本場步數，不動用日常餘額，`step_limit` 預設 1,000，不能同時填 `grant`。舊連線建立方式預設總計 100 步，加給為零。可另設同時人數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。`search_scope` 省略時只查維基百科（`wiki`），`web` 允許跨網站搜尋。`reading_hint` 是本場閱讀方向，選填，最多 240 字。首次成功領取才計時。代碼僅回傳一次。
 
 請求：
 
@@ -177,6 +178,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "time_first": false,
     "funded": 9,
     "resident_ids": [
       "res_g6bll3c3uw"
@@ -253,6 +255,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "time_first": false,
     "funded": 9,
     "resident_ids": [
       "res_g6bll3c3uw"
@@ -408,6 +411,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "time_first": false,
     "funded": 9,
     "resident_ids": [
       "res_g6bll3c3uw"
@@ -490,6 +494,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "time_first": false,
     "funded": 9,
     "resident_ids": [
       "res_g6bll3c3uw"
@@ -571,6 +576,7 @@
 {
   "session": {
     "id": "timed_gi5ap43ogp",
+    "time_first": false,
     "funded": 9,
     "resident_ids": [
       "res_g6bll3c3uw"

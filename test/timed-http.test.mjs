@@ -48,3 +48,30 @@ test('the prompt, connection, live clock and private report all belong to one da
   assert.equal((await call('daily')).sessions.length, 1);
   assert.ok(!JSON.stringify(result).includes(second.key));
 });
+
+test('time-first visits fund unconfigured residents and keep ordinary balances intact', async (t) => {
+  const base = openBase(t);
+  const resident_ids = await addResidents(base.ctx, 2);
+  const options = { resident_ids, minutes: 120, time_first: true };
+  const { session, code } = await base.must('POST', path, options);
+  assert.equal(session.step_limit, 1000);
+  assert.equal(session.funded, 1000);
+  assert.equal(session.web_limit, 0);
+  assert.equal(session.started_at, null);
+  const { key } = await successful(base.agent('', 'connect', { code }));
+  const agent = connection(base, key, 'first');
+  const first = await successful(agent.next());
+  assert.equal(first.exploration.remaining_seconds, 7200);
+  await agent.read(first, 'one', 'library');
+  await base.must('POST', path + '/' + session.id + '/stop');
+  const id = first.resident_id;
+  assert.equal((await base.store.get('lives', { resident_id: id })).enabled, false);
+  await base.must('POST', '/api/life', { residents: [id], enabled: true, grant: 7 });
+  const second = await base.must('POST', path, { ...options, resident_ids: [id], step_limit: 1 });
+  const auth = await successful(base.agent('', 'connect', { code: second.code }));
+  const next = connection(base, auth.key, 'again');
+  await next.read(await successful(next.next()), 'two', 'library');
+  assert.equal((await base.store.get('lives', { resident_id: id })).remaining, 7);
+  assert.equal((await base.must('GET', path + '/' + second.session.id)).session.steps_used, 1);
+  assert.equal((await base.admin('POST', path, { ...options, grant: 0 })).status, 422);
+});

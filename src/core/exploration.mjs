@@ -96,11 +96,13 @@ async function initialPeople(tx, ids, grant) {
 }
 
 export async function createExploration(ctx, input) {
-  onlyFields(input, ['resident_ids', 'minutes', 'step_limit', 'parallelism', 'grant', 'web_limit', 'search', 'search_scope', 'reading_hint', 'social', 'compute']);
+  onlyFields(input, ['resident_ids', 'minutes', 'step_limit', 'parallelism', 'grant', 'time_first', 'web_limit', 'search', 'search_scope', 'reading_hint', 'social', 'compute']);
   const resident_ids = readList(input, 'resident_ids', { min: 1, max: 200 });
   const minutes = readInteger(input, 'minutes', { min: 1, max: 1440 });
   const parallelism = readInteger(input, 'parallelism', { min: 1, max: 200, fallback: 1 });
-  const grant = readInteger(input, 'grant', { min: 0, max: 10000, fallback: 0 });
+  const time_first = readFlag(input, 'time_first');
+  if (time_first && input.grant !== undefined) throw new AeonError('invalid_input', { field: 'grant',
+    zh: '共用本場步數時，請留空每位加給。', en: 'omit grant when using time_first' });
   const web_limit = readInteger(input, 'web_limit', { min: 0, max: 10000, fallback: 0 });
   const search = readFlag(input, 'search');
   // Existing clients only ever granted access to Wikipedia. Broader search opt-in is per visit.
@@ -110,23 +112,24 @@ export async function createExploration(ctx, input) {
   const social = readFlag(input, 'social');
   const compute = readFlag(input, 'compute');
   if (search && !web_limit) throw new AeonError('invalid_input', { field: 'web_limit', zh: '開放搜尋時，請至少給一次查詢。', en: 'must be positive when search is enabled' });
-  const step_limit = readInteger(input, 'step_limit', { min: 1, max: 10000, fallback: 100 });
+  const step_limit = readInteger(input, 'step_limit', { min: 1, max: 10000, fallback: time_first ? 1000 : 100 });
+  const grant = time_first ? step_limit : readInteger(input, 'grant', { min: 0, max: 10000, fallback: 0 });
   return transact(ctx, async (tx) => {
     const scope = { type: web_limit ? 'life_web' : 'life', resident_ids };
     const { key, code } = await addKey(tx, { label: '限時探索 · ' + minutes + ' 分鐘', scope, step_limit }, null, 'timed');
     const { id, created_at, expires_at, code_until } = key;
     const initial_people = await initialPeople(tx, resident_ids, grant);
     const fixed = web_limit > 0 && initial_people.some((person) => person.fixed);
-    const funded = initial_people.reduce((sum, life) => sum + grant + (life.enabled ? life.continuous ? step_limit : life.remaining : 0), 0);
+    const funded = time_first ? step_limit : initial_people.reduce((sum, life) => sum + grant + (life.enabled ? life.continuous ? step_limit : life.remaining : 0), 0);
     const value = {
-      id, funded, resident_ids, minutes, wrap_minutes: Math.min(minutes / 10, 10), step_limit, steps_used: 0,
+      id, time_first, funded, resident_ids, minutes, wrap_minutes: Math.min(minutes / 10, 10), step_limit, steps_used: 0,
       parallelism, fixed, search, search_scope, reading_hint, social, compute, grant, grant_used: 0, grants: {}, web_limit, web_used: 0, initial_people, participant_ids: [],
       created_at, expires_at, code_until, started_at: null, wrap_at: null, ends_at: null, ended_at: null,
       settled_at: null, reason: null, last_seen: null,
     };
     value.capabilities = permissions(value);
     tx.insert('settings', { key: name(id), value });
-    tx.event(AEON_LOG, { kind: 'exploration_created', actor: ADMIN, data: { key_id: id, minutes, grant, web_limit, parallelism, search, search_scope, social, compute } });
+    tx.event(AEON_LOG, { kind: 'exploration_created', actor: ADMIN, data: { key_id: id, minutes, time_first, grant, web_limit, parallelism, search, search_scope, social, compute } });
     return { session: publicSession(value, tx.at, (await readAeonState(tx.store)).paused), code };
   });
 }
@@ -340,12 +343,12 @@ export function startExploration(tx, value, id, connected) {
 export function effectiveLife(life, value) {
   if (!value) return life;
   const id = life.resident_id;
-  const extra = value.grant - (value.grants[id] ?? 0);
+  const extra = value.time_first ? value.step_limit - value.steps_used : value.grant - (value.grants[id] ?? 0);
   if (!life.enabled) {
     const allowed = value.grant > 0 && value.initial_people.some((person) => person.resident_id === id && !person.enabled);
     return { ...life, enabled: allowed, social: false, continuous: 0, remaining: allowed ? extra : 0 };
   }
-  return { ...life, social: life.social && Boolean(value.social), remaining: life.remaining + extra };
+  return { ...life, social: life.social && Boolean(value.social), remaining: value.time_first ? extra : life.remaining + extra };
 }
 
 export function reserveExploration(tx, value, life, web, resume = false) {
@@ -356,7 +359,7 @@ export function reserveExploration(tx, value, life, web, resume = false) {
     if (value.web_used >= value.web_limit) throw new AeonError('web_limit');
     patch.web_used = value.web_used + 1;
   }
-  const extra = !resume && (!life.enabled || (!life.remaining && !life.continuous));
+  const extra = !resume && (value.time_first || !life.enabled || (!life.remaining && !life.continuous));
   if (!resume) {
     if (web === 'web') patch.capabilities = increment(value, 'fixed', 1, true);
     if (extra) {

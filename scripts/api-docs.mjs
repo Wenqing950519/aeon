@@ -104,7 +104,7 @@ const NOTES = {
   'POST /api/library': '新增讀本或學習入口。有 `text` 時是讀本，最多 32,000 字。沒有正文時必須提供公開的 `source` 網址，`query` 是可選的搜尋提示。',
   'POST /api/library/:id/archive': '下架自訂項目。保留已讀紀錄與書籤，不再提供閱讀。',
   'GET /api/explorations': '紀元一最近五十場限時活動。時間一律以伺服器為準，過期時補結算。',
-  'POST /api/explorations': '選居民、分鐘數、總步數、平行人數、每人單次加給的步數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。`search_scope` 省略時只查維基百科（`wiki`），`web` 允許跨網站搜尋。`reading_hint` 是本場閱讀方向，選填，最多 240 字。首次成功領取才計時。代碼僅回傳一次。',
+  'POST /api/explorations': '選居民及分鐘數。`time_first: true` 時共用本場步數，不動用日常餘額，`step_limit` 預設 1,000，不能同時填 `grant`。舊連線建立方式預設總計 100 步，加給為零。可另設同時人數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。`search_scope` 省略時只查維基百科（`wiki`），`web` 允許跨網站搜尋。`reading_hint` 是本場閱讀方向，選填，最多 240 字。首次成功領取才計時。代碼僅回傳一次。',
   'GET /api/explorations/:id': '本場狀態與管理員專用報告。已確認、待核對與未驗證分開呈現。',
   'POST /api/explorations/:id/renew': '換接入代碼，原連線失效，共用原截止時間及額度。',
   'POST /api/explorations/:id/wrap': '提前收尾，停止新增工作，僅收下已開始的結果。',
