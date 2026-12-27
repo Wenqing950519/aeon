@@ -178,7 +178,14 @@ test('an interrupted read moves from local SQLite to bundled Worker D1 and back 
   const admin = await administrator(worker);
   const save = (route, input) => read(post(route, input, admin, worker));
   const load = (route) => read(worker.fetch(ORIGIN + route, { headers: admin }));
-  await save('/api/aeon/import', { backup });
+  // Setting up this Worker already left a record. Replacing it must be an explicit decision.
+  const firstLog = (await load('/api/aeon/export')).tables.events;
+  assert.deepEqual(firstLog.map(({ kind }) => kind), ['admin_set_up']);
+  const refused = await read(post('/api/aeon/import', { backup }, admin, worker), 409);
+  assert.equal(refused.error.code, 'aeon_not_empty');
+  assert.deepEqual((await load('/api/aeon/export')).tables.events, firstLog);
+  assert.equal((await save('/api/verify', backup)).replaces, true);
+  await save('/api/aeon/import', { backup, replace: true });
   assert.equal((await load('/api/life')).residents[0].status, 'unconfirmed');
   const former = { authorization: `Bearer ${previous}` };
   assert.equal((await post('/agent/v1/life_next', { request_id: 'other' }, former, worker)).status, 401);
