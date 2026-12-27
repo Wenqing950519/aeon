@@ -4,7 +4,7 @@ import { applyAction, applyRuling, applySteps, requireRunning } from './engine.m
 import { AeonError } from './errors.mjs';
 import { findAnswer } from './find-answer.mjs';
 import { profileAt } from './identity.mjs';
-import { isObject, lengthOf, onlyFields, readInteger, readOption, readText } from './input.mjs';
+import { isObject, lengthOf, onlyFields, readInteger, readOption, readText, refuseGarbled } from './input.mjs';
 import { proposeLesson } from './lessons.mjs';
 import { isSameReport } from './outcome.mjs';
 import { MAX_REPORT } from './packet.mjs';
@@ -43,14 +43,19 @@ const lookAt = ({ summary, content }) => ({ summary: start(summary), content: st
 
 // A report may be ordinary writing, even when it contains a structured example. Ask before discarding any part of it.
 function readReport(text, take, isMeant) {
-  const whole = plainReport(text);
-  if (take === 'all') return { ...unpack(whole), left: 0 };
   const { answer, problem, beside, lost } = findAnswer(text, 'assignment', { isMeant });
+  const whole = plainReport(text);
+  if (take === 'all' || (!problem && !answer)) {
+    refuseGarbled({ text });
+    if (answer && !beside && !lost) refuseGarbled(unpack(answer).answer);
+    return { ...unpack(whole), left: 0 };
+  }
   if (problem) throw new AeonError(problem);
-  if (!answer) return { ...unpack(whole), left: 0 };
   const left = lengthOf((beside + lost).replace(/\s/g, ''));
   if (left && take !== 'answer') throw new AeonError('which_part', { parts: { all: lookAt(whole), answer: lookAt(answer) } });
-  return { ...unpack(answer), left };
+  const selected = unpack(answer);
+  refuseGarbled(selected.answer);
+  return { ...selected, left };
 }
 
 function readPasted(text, { task, world, take }) {
@@ -61,8 +66,13 @@ function readPasted(text, { task, world, take }) {
   if (task.kind === 'assignment') return readReport(text, take, isMeant);
   const { answer, problem } = findAnswer(text, world && isStepwise(task, world) ? 'steps' : task.kind, { isMeant });
   if (problem) throw new AeonError(problem);
-  if (!answer) throw new AeonError('no_answer_found');
-  return { ...unpack(answer), left: 0 };
+  if (!answer) {
+    refuseGarbled({ text });
+    throw new AeonError('no_answer_found');
+  }
+  const selected = unpack(answer);
+  refuseGarbled(selected.answer);
+  return { ...selected, left: 0 };
 }
 
 // ---- What it was written from ----
@@ -158,6 +168,7 @@ export async function takeLesson(tx, { task, lesson, who, done, isAgain = false 
     return same ? tellLesson(same) : ignored('同一份回答再交一次，不會再多收心得。');
   }
   try {
+    refuseGarbled({ lesson });
     return tellLesson(await proposeLesson(tx, { task, input: { text: lesson }, who }));
   } catch (error) {
     if (!(error instanceof AeonError)) throw error;

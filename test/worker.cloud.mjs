@@ -1,6 +1,7 @@
 // The Worker as it will be deployed: wrangler.jsonc, public/ and src/worker.mjs inside workerd.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { splitStatements } from '../scripts/split-spaces.mjs';
 import { withPublicHeaders } from '../src/http/respond.mjs';
 import { systemRandom } from '../src/core/random.mjs';
 import { openSqliteStore } from '../src/store/sqlite.mjs';
@@ -242,4 +243,32 @@ test('without its host or a secret the Worker answers 500 and nothing else', asy
     }
     await broken.stop();
   }
+});
+
+test('the scheduled Worker settles only the separate daily population while nobody is online', async (t) => {
+  const target = await startWorker(SETTINGS);
+  t.after(() => target.stop());
+  const { DB } = target;
+  const admin = await administrator(target);
+  await read(post('/api/residents', { name: '既有居民' }, admin, target));
+  await DB.batch(splitStatements().map((sql) => DB.prepare(sql)));
+  const headers = { ...admin, 'x-aeon-space': 'daily' };
+  const home = async (space) => read(target.fetch(ORIGIN + '/api/home', { headers: { ...headers, 'x-aeon-space': space } }));
+  assert.equal((await home('legacy')).residents.total, 1);
+  assert.equal((await home('daily')).residents.total, 0);
+  const { resident } = await read(post('/api/residents', { name: '新居民' }, headers, target));
+  const request = { resident_ids: [resident.id], minutes: 30, grant: 2 };
+  const { session } = await read(post('/api/explorations', request, headers, target));
+  const key = 'explore:' + session.id;
+  const inspect = () => DB.prepare('SELECT value FROM daily_settings WHERE key=?').bind(key).first('value').then(JSON.parse);
+  const expiration = new Date(Date.now() - 60_000).toISOString();
+  await DB.prepare("UPDATE daily_settings SET value=json_set(value,'$.expires_at',?) WHERE key=?").bind(expiration, key).run();
+  assert.equal((await inspect()).ended_at, null);
+  await target.scheduled();
+  const ended = await inspect();
+  assert.equal(ended.reason, 'never_started');
+  await target.scheduled();
+  assert.deepEqual(await inspect(), ended);
+  assert.equal((await home('legacy')).residents.latest[0].name, '既有居民');
+  assert.equal((await target.fetch(ORIGIN + '/api/explorations/' + session.id)).status, 401);
 });

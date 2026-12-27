@@ -14,6 +14,7 @@ import { openEntry, rememberPlace, returnToPlace, scrollWithKeysAndWheel } from 
 import { isSignedIn, leaveWithOtherTabs, readSession, usesSignIn } from './session.mjs';
 import { createShell } from './shell.mjs';
 import { signInScreen } from './sign-in.mjs';
+import { isResearch } from './space.mjs';
 import { followStops } from './stops.mjs';
 import { loadStyles } from './styles.mjs';
 import { applyTheme } from './theme.mjs';
@@ -42,6 +43,7 @@ const refreshAll = pace.now;
 const shell = createShell({
   links: pages.filter(({ nav }) => nav).map(({ id, route, nav }) => ({ id, href: `#${route}`, ...nav, badge: badges[id], startsGroup: FIRST_OF_GROUP.includes(id) })),
   refresh: refreshAll,
+  onName: showTitle,
 });
 
 const emptyPage = (title, { href, label }) => emptyState({ isAlone: true, title, action: h('a.btn', { href }, label) });
@@ -64,6 +66,7 @@ function createContext(page, params, query) {
     signal: leave.signal,
     api,
     get overview() { return overview; },
+    get spaceName() { return shell.spaces.name; },
     readOverview: async () => overview ?? api.get('/overview'),
     refresh: refreshAll,
     go: (path, next) => { location.hash = writeAddress(path, next); },
@@ -87,7 +90,8 @@ function createContext(page, params, query) {
 }
 
 function showTitle() {
-  document.title = tabTitle(pageTitle, overview);
+  const title = isResearch && overview ? `${shell.spaces.name} · ${pageTitle}` : pageTitle;
+  document.title = tabTitle(title, overview);
 }
 
 // An answer from before a command must not undo what the page has shown since. Resolves to false when a later one counts.
@@ -249,6 +253,8 @@ function askForHttps() {
 }
 
 async function openDashboard() {
+  const blocked = await shell.spaces.start();
+  if (blocked) return fill(root, blocked);
   isOpen = true;
   fill(root, shell.node);
   shell.start();
@@ -258,7 +264,15 @@ async function openDashboard() {
   tellWhatWaits();
 }
 
-onWholePageRefusal({ sign_in_needed: askToSignIn, signed_out: shared(startAfresh), https_needed: askForHttps });
+// Another tab may have archived this space. Recheck the same address, never replay in another space.
+function checkSpace() {
+  pace.stop();
+  isOpen = false;
+  location.reload();
+  return new Promise(() => {});
+}
+
+onWholePageRefusal({ sign_in_needed: askToSignIn, signed_out: shared(startAfresh), https_needed: askForHttps, space_unavailable: shared(checkSpace) });
 leaveWithOtherTabs();
 const session = await readSession();
 if (session.signed_in) await openDashboard();
@@ -269,7 +283,7 @@ addEventListener('hashchange', showPage);
 addEventListener('pagehide', () => hidePage(true));
 addEventListener('pageshow', async ({ persisted }) => {
   if (!persisted) return;
-  if (usesSignIn() && !await isSignedIn()) location.reload();
+  if (isResearch || (usesSignIn() && !await isSignedIn())) location.reload();
   else hidePage(false);
 });
 scrollWithKeysAndWheel();

@@ -77,9 +77,9 @@ test('text whose characters got lost on the way is refused, and nothing is kept'
     assert.deepEqual([status, error.data?.code ?? error.code], [400, 'not_utf8'], path);
   }
   const lost = async (body) => (await send('/api/residents', JSON.stringify(body), asAdmin))[1]?.message;
-  assert.match(await lost({ name: '??', persona: '愛說話' }), /「名字」只剩下問號/);
-  assert.match(await lost({ name: '小雨', persona: '?????????AI????' }), /「個性」只剩下問號/);
-  assert.match(await lost({ name: '小雨', persona: '愛說話', memories: [{ text: '\uFFFD\uFFFD\uFFFD' }] }), /「內容」只剩下問號/);
+  assert.match(await lost({ name: '??', persona: '愛說話' }), /「名字」.*壞掉.*原文/);
+  assert.match(await lost({ name: '小雨', persona: '?????????AI????' }), /「個性」.*壞掉.*原文/);
+  assert.match(await lost({ name: '小雨', persona: '愛說話', memories: [{ text: '\uFFFD\uFFFD\uFFFD' }] }), /「內容」.*壞掉.*原文/);
   assert.equal(await base.store.count('residents'), 0);
   const [status, { code, fix }] = await send('/agent/v1/alert', JSON.stringify({ summary: '????', detail: '' }), asAgent);
   assert.deepEqual([status, code, /UTF-8 file/.test(fix)], [422, 'garbled_text', true]);

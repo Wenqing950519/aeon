@@ -11,6 +11,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { keepDailyCopy } from '../src/core/copies.mjs';
+import { settleExplorations } from '../src/core/exploration.mjs';
+import { dailySpace } from '../src/core/spaces.mjs';
 import { createHandler } from '../src/http/handler.mjs';
 import { PAGE_SECURITY, plain, withPublicHeaders } from '../src/http/respond.mjs';
 import { findAddress } from './address.mjs';
@@ -151,6 +153,9 @@ server.listen(port, '127.0.0.1', () => {
   const keepCopy = () => keepDailyCopy(base.ctx).catch((error) => console.error(error));
   setTimeout(keepCopy, SETTLED_IN).unref();
   setInterval(keepCopy, HOUR).unref();
+  const settle = () => dailySpace(base.ctx).then(settleExplorations).catch((error) => console.error(error));
+  settle();
+  setInterval(settle, 60_000).unref();
 });
 
 // SIGHUP is what Windows sends when the window is closed.

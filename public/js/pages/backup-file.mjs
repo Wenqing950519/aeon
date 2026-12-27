@@ -11,7 +11,7 @@ import { showTrial } from './backup-trial.mjs';
 import { showRecordCheck } from './record-check.mjs';
 
 const TEXT = {
-  about: '要搬到別台電腦，或另外收好一份，就存成一個檔案。AI 的連線不會放進去。',
+  about: '匯出和還原只影響目前的紀元。其他紀元的居民、任務與紀錄各自保存。備份不含 AI 連線。',
   export: '匯出全部資料',
   savedAs: (file) => `已開始下載。請到瀏覽器的下載資料夾找「${file}」，確認後收在不會被清掉的地方。`,
   unsteady: '這次沒有存成。資料可能在匯出時變動，請先按「全部暫停」，匯出後再恢復運作。',
@@ -43,7 +43,7 @@ function download(ctx, { before = false } = {}) {
     for (let attempt = 0; attempt < TRIES && !isStopped(); attempt += 1) {
       const file = await ctx.api.download('/aeon/export');
       if (await isWhole(file) && !isStopped()) {
-        const name = TEXT.file(ctx.overview?.aeon.name ?? '', fileDate(before), before);
+        const name = TEXT.file(ctx.spaceName ?? ctx.overview?.aeon.name ?? '', fileDate(before), before);
         saveFile(name, file);
         return { file, name, about: TEXT.savedAs(name) };
       }

@@ -10,6 +10,7 @@ import { ADMIN } from './settings.mjs';
 import { AEON_LOG, transact } from './tx.mjs';
 
 const living = { id: 'living', name: '紀元一', kind: 'living', version: 1 };
+export const mainListName = (ctx) => ctx.research ? '本紀元居民' : living.name;
 const reject = (zh) => { throw new AeonError('invalid_input', { field: 'era', zh, en: 'invalid or stale era selection' }); };
 const tableOf = (kind) => kind === 'profiles' ? 'cast_profiles' : 'blank_seats';
 const event = (tx, kind, data) => tx.event(AEON_LOG, { kind: 'era_' + kind, actor: ADMIN, data });
@@ -20,7 +21,7 @@ export const sourceKind = (id) => {
 
 async function nameFor(tx, input) {
   const name = readText(input, 'name', { max: 40 }).normalize('NFKC');
-  if (name === living.name || await tx.store.get('eras', { name })) reject('紀元名稱已使用。');
+  if (name === living.name || name === mainListName(tx.ctx) || await tx.store.get('eras', { name })) reject('紀元名稱已使用。');
   return name;
 }
 
@@ -39,28 +40,31 @@ async function residentsWithBatch(store, columns) {
 }
 
 // Every era with how many there are in it. include: also a short row for each of them, enough to pick them.
-export async function listEras({ store }, include = false) {
+export async function listEras(ctx, include = false) {
+  const { store } = ctx;
+  const main = { ...living, name: mainListName(ctx) };
   const eras = await store.list('eras');
   if (!include) {
     const [residents, ...amounts] = await Promise.all([
       store.count('residents', { id: ORIGINALS, status: 'active' }), ...['cast_profiles', 'blank_seats'].map((table) => store.countBy(table, 'era_id')),
     ]);
     const countOf = ({ id }) => amounts.reduce((sum, amount) => sum + (amount.get(id) ?? 0), 0);
-    return { eras: [{ ...living, count: residents }, ...eras.map((era) => ({ ...era, count: countOf(era) }))] };
+    return { eras: [{ ...main, count: residents }, ...eras.map((era) => ({ ...era, count: countOf(era) }))] };
   }
   const [residents, profiles, blanks] = await Promise.all([
     residentsWithBatch(store, ['id', 'name', 'color']), store.list('cast_profiles', { columns: [...LISTED, 'name'] }), store.list('blank_seats', { columns: LISTED }),
   ]);
   const groups = Map.groupBy([...residents, ...profiles, ...blanks], (row) => row.era_id);
-  return { eras: [living, ...eras].map((era) => {
+  return { eras: [main, ...eras].map((era) => {
     const members = (groups.get(era.id) ?? []).map(describe);
     return { ...era, count: members.length, members };
   }) };
 }
 
 // One era with everything about everybody in it.
-export async function eraDetail({ store }, id) {
-  const era = id === living.id ? living : mustFind(await store.get('eras', { id }), 'era');
+export async function eraDetail(ctx, id) {
+  const { store } = ctx;
+  const era = id === living.id ? { ...living, name: mainListName(ctx) } : mustFind(await store.get('eras', { id }), 'era');
   const members = id === living.id ? await residentsWithBatch(store, ['id', 'name', 'persona', 'core']) : (await store.list(tableOf(era.kind), { where: { era_id: id } })).map(describe);
   return { era: { ...era, count: members.length, members } };
 }

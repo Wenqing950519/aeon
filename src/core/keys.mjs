@@ -3,12 +3,14 @@ import { raiseAlert } from './alerts.mjs';
 import { sha256 } from './canonical.mjs';
 import { titleOf } from './district.mjs';
 import { AeonError, mustFind } from './errors.mjs';
+import { timedFor } from './exploration.mjs';
 import { isCopy, isStudy, releaseLife } from './identity.mjs';
 import { onlyFields, readFlag, readInteger, readObject, readOption, readText } from './input.mjs';
 import { codeStatus, makeSecret, plainCode, secretFrom } from './key-codes.mjs';
 import { dailyScope, groupOf, keyScope } from './life-scope.mjs';
 import { newId } from './random.mjs';
 import { ADMIN, readOptions, readRuleSwitches } from './settings.mjs';
+import { forConnection } from './spaces.mjs';
 import { AEON_LOG, isoTime, transact } from './tx.mjs';
 
 const DAY = 86_400_000;
@@ -131,17 +133,18 @@ export async function showKey(ctx, id) {
 
 // Makes a connection as a part of a command. The secret and the code exist only in this answer. request: the fingerprint
 // of what asked for it, if the one who asks wants to be able to ask again.
-export async function addKey(tx, input, request) {
+export async function addKey(tx, input, request, prefix = 'key') {
   onlyFields(input, ['label', 'client_hint', 'scope', 'days', 'step_limit']);
   const { key_days: fallback } = await readOptions(tx.store);
   const days = readInteger(input, 'days', { min: 1, max: 365, fallback });
+  if (tx.ctx.research && isLifeKey({ scope: input.scope?.type })) throw new AeonError('daily_only');
   const scope = await readScope(tx.store, input);
   if (input.step_limit !== undefined && !isLifeKey(scope)) throw new AeonError('life_scope');
   const limit = input.step_limit === undefined ? null : readInteger(input, 'step_limit', { min: 1, max: 10000 });
   const expiresAt = isoTime(tx.now + days * DAY);
   const { columns, ...shown } = await makeSecret(tx.ctx, expiresAt);
   const key = {
-    id: newId(tx.ctx, 'key'), label: readText(input, 'label', { max: 60 }), ...columns, request,
+    id: newId(tx.ctx, prefix), label: readText(input, 'label', { max: 60 }), ...columns, request,
     ...scope, step_limit: limit, steps_used: isLifeKey(scope) ? 0 : null,
     client_hint: readText(input, 'client_hint', { max: 80, fallback: '' }),
     created_at: tx.at, expires_at: expiresAt, revoked_at: null, last_seen: null, last_client: null, rate_minute: 0, rate_count: 0, strikes: null,
@@ -156,7 +159,9 @@ export async function addKey(tx, input, request) {
 // one was used is cut off, because a key stands for one place at a time, so an AI that is in needs the word of a person.
 // The new one was not seen anywhere yet.
 export async function replaceSecret(tx, key, cutOff = false) {
+  if (tx.ctx.research && isLifeKey(key)) throw new AeonError('daily_only');
   refuseEnded(key, tx.now);
+  if (await timedFor(tx, key, 'renew')) releaseLife(tx, { owner: key.id });
   if (key.last_seen && !cutOff) throw new AeonError('key_in_use');
   const { columns, ...shown } = await makeSecret(tx.ctx, key.expires_at);
   tx.update('keys', { id: key.id, hash: key.hash, last_seen: key.last_seen, revoked_at: null }, { ...columns, last_seen: null, pauses: null });
@@ -209,10 +214,13 @@ export async function connect(ctx, input, client) {
   const format = readOption(input, 'format', ['json', 'curl'], 'json');
   const model = readText(input, 'model', { max: 80, fallback: null });
   const hash = await sha256(code);
-  return transact(ctx, async (tx) => {
+  const space = await forConnection(ctx, 'code_hash', code);
+  return transact(space, async (tx) => {
     const key = await tx.store.get('keys', { code_hash: hash });
     if (!key) throw new AeonError('code_unknown');
+    if (space.research && isLifeKey(key)) throw new AeonError('daily_only');
     refuseEnded(key, tx.now);
+    await timedFor(tx, key, 'connect');
     const status = codeStatus(key, tx.now);
     if (status !== 'waiting') throw new AeonError(`code_${status}`);
     const secret = await secretFrom(code, key.code_salt);
@@ -232,11 +240,12 @@ export async function authenticate(ctx, token, client, model = null, label = nul
   return transact(ctx, async (tx) => {
     const key = await tx.store.get('keys', { hash });
     if (!key) throw new AeonError('invalid_key');
+    if (ctx.research && isLifeKey(key)) throw new AeonError('daily_only');
     refuseEnded(key, tx.now);
     const minute = Math.floor(tx.now / 60_000);
     const count = key.rate_minute === minute ? key.rate_count + 1 : 1;
     const seen = { last_seen: tx.at, last_client: client ?? key.last_client ?? label, last_model: model ?? key.last_model, rate_minute: minute, rate_count: count };
-    tx.update('keys', { id: key.id, rate_minute: key.rate_minute, rate_count: key.rate_count, revoked_at: null }, seen);
+    tx.update('keys', { id: key.id, hash: key.hash, rate_minute: key.rate_minute, rate_count: key.rate_count, revoked_at: null }, seen);
     const { enabled, threshold } = (await readRuleSwitches(tx.store)).rate;
     if (!enabled || count <= threshold) return { ...key, ...seen, seen_before: key.last_seen };
     if (count === threshold + 1) {

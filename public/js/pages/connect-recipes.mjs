@@ -2,6 +2,7 @@
 // Everything about a way is drawn from what the API returns, in its order.
 import { button, copyField, mark, notice, panel } from '../components.mjs';
 import { openDrawer, openOverlay } from '../overlay.mjs';
+import { isResearch } from '../space.mjs';
 import { fill, h } from '../ui.mjs';
 import { CONNECTION_STATE } from '../words.mjs';
 
@@ -24,10 +25,16 @@ const split = (recipes) => ({ general: recipes.filter(({ group }) => group === '
 
 const stepBody = ({ text, copy, what, later }) => [h('p', null, text), copy && copyField(copy, { what }), later && h('p.recipe-later.small', null, TEXT.later)];
 
-const stepList = ({ steps, links, note }) => h('div.stack', null,
-  h('ol.recipe-steps', null, steps.map((step) => h('li', null, stepBody(step)))),
-  links && h('div.row', null, links.map(({ label, href }) => button(label, { href }))),
-  note && notice({ text: note }));
+function stepList({ surface, steps, links, note }) {
+  if (isResearch && surface === 'paste') {
+    steps = [{ text: '打開一件等著的任務，複製畫面上準備好的那段話。' }, ...steps.slice(1)];
+    links = links?.filter(({ href }) => href === '#/tasks');
+  }
+  return h('div.stack', null,
+    h('ol.recipe-steps', null, steps.map((step) => h('li', null, stepBody(step)))),
+    links && h('div.row', null, links.map(({ label, href }) => button(label, { href }))),
+    note && notice({ text: note }));
+}
 
 // A way with links of its own starts there. All others begin with a connection.
 export const openWay = (recipe) => openDrawer({

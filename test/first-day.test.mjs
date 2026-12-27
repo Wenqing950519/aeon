@@ -24,6 +24,16 @@ const examplesIn = (text) => [...text.matchAll(/`(\{"for".*\})`/g)].map(([, exam
 
 const steps = () => all('.cover-steps li').map((step) => [step.querySelector('.cover-step').textContent, step.classes.includes('is-done'), step.getAttribute('aria-current')]);
 
+test('an empty daily home opens the list importer in one click', async () => {
+  await open('#/overview');
+  const [link] = all('.life-cover .btn-primary');
+  assert.equal(nameOf(link), '匯入居民');
+  await open(link.getAttribute('href'));
+  assert.ok(front().querySelector('textarea[name="text"]'));
+  front().close();
+  await settled();
+});
+
 test('three steps lead somebody new from an empty AEON to a first choice', async () => {
   await open('#/overview');
   assert.match(main(), /第一次來？三步就看得到結果/);

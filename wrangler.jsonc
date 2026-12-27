@@ -9,6 +9,7 @@
   // One address only. A second one would go around the rules set on the domain.
   "routes": [{ "pattern": "aeon.lisheng.cv", "custom_domain": true }],
   "workers_dev": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
   "preview_urls": false,
 
   // Files are free as long as the Worker does not run for them, so never set run_worker_first to true.

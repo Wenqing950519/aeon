@@ -8,7 +8,10 @@ import { onlyFields, readList, readText } from './input.mjs';
 // person may take as long as they like: the place is only lost once somebody else goes on from there.
 export const BY_HAND = Object.freeze({ id: 'paste', scope: 'life', resident_id: null, resident_ids: null, step_limit: null, expires_at: '9999-12-31T23:59:59.999Z' });
 
-export function canResume(life, capabilities, { kind, source }) {
+export function canResume(life, capabilities, { kind, source, tool, origin }, viewer = life.owner) {
+  // A new lease cannot dispatch the same search again. A writer can always
+  // close an unverified result as unknown, without any online permission.
+  if (kind === 'discover') return viewer === origin?.exploration && !['search', 'open'].includes(tool?.action);
   return kind !== 'web' || (capabilities.includes('web') && life.web_sources.includes(source));
 }
 

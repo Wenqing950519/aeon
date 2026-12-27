@@ -1,6 +1,7 @@
 // Run the same commands at preview and confirmation. Only the second transaction can commit.
 // Generated ids, creation times and default random seeds never form part of a preview token.
 import { hashOf } from './canonical.mjs';
+import { mainListName } from './eras.mjs';
 import { AeonError } from './errors.mjs';
 import { isCopy } from './identity.mjs';
 import { onlyFields, readInteger, readList, readObject, readText } from './input.mjs';
@@ -24,7 +25,7 @@ async function atRow(item, label, index, build) {
   }
 }
 
-async function directory(store) {
+async function directory(store, main) {
   const [people, eras, profiles, blanks] = await Promise.all([
     store.list('residents', { where: { status: 'active' }, columns: ['id', 'name'] }),
     store.list('eras'), ...['cast_profiles', 'blank_seats'].map((table) => store.list(table, { columns: ['id', 'era_id'] })),
@@ -32,7 +33,7 @@ async function directory(store) {
   const originals = people.filter((p) => !isCopy(p.id));
   const members = Map.groupBy([...profiles, ...blanks], (r) => r.era_id);
   const byEra = new Map(eras.map((e) => [e.name, members.get(e.id) ?? []]));
-  byEra.set('紀元一', originals);
+  byEra.set(main, originals);
   return { byEra, byName: Map.groupBy(originals, (p) => p.name), byId: new Map(originals.map((p) => [p.id, p])) };
 }
 
@@ -60,21 +61,21 @@ function resolveAssignment(tx, item, index) {
   if (resident !== undefined) {
     if (input.resident_id !== undefined) reject('請只用一種方式指定居民。');
     const matches = index.byName.get(readText(item, 'resident', { max: 40 }));
-    if (matches?.length !== 1) reject('在紀元一找不到唯一的在籍居民，請核對姓名或改用居民編號。');
+    if (matches?.length !== 1) reject('在本紀元找不到唯一的在籍居民，請核對姓名或改用居民編號。');
     input.resident_id = matches[0].id;
   }
   if (input.resident_id !== undefined) input.resident_id = readText(input, 'resident_id', { max: 40 });
   const task = queueAssignment(tx, input);
   const person = index.byId.get(task.resident_id);
-  if (task.resident_id && !person) reject('交辦任務只能指定紀元一的在籍居民。');
+  if (task.resident_id && !person) reject('交辦任務只能指定本紀元的在籍居民。');
   if (person) tx.require('residents', { ...person, status: 'active' });
   const { title, brief, deliverable } = task;
   return { task, summary: { title, brief, deliverable, resident: person?.name ?? null } };
 }
 
-function describeWorld(input, { world, seats, roster }) {
+function describeWorld(input, { world, seats, roster }, main) {
   const { name, template, mode, purpose, guidelines, config, limits, freeze_memory } = world;
-  const people = seats.map((p) => ({ name: p.name, era: p.era ?? '紀元一' }));
+  const people = seats.map((p) => ({ name: p.name, era: p.era ?? main }));
   const summary = {
     name, template, mode, purpose, guidelines, config, people, freeze_memory, seed: input.seed ?? null,
     parallelism: limits.parallelism ?? seats.length, max_rounds: limits.max_rounds,
@@ -88,7 +89,8 @@ async function stage(tx, design) {
   const worlds = readList(design, 'worlds', { max: 24, fallback: [] });
   const tasks = readList(design, 'tasks', { max: 200, fallback: [] });
   if (!worlds.length && !tasks.length) reject('請提供至少一個世界或一件任務。');
-  const index = await directory(tx.store);
+  const main = mainListName(tx.ctx);
+  const index = await directory(tx.store, main);
   const view = { worlds: [], tasks: [] };
   const result = { worlds: [], tasks: [] };
   const sources = [];
@@ -100,7 +102,7 @@ async function stage(tx, design) {
       if (count > 288) reject('同一批世界合計最多容納 288 位居民，請分批匯入。');
       const { groups, ...fields } = row;
       const input = { ...fields, residents, research: readObject(row, 'research', {}) };
-      return describeWorld(input, await draftWorld(tx, input));
+      return describeWorld(input, await draftWorld(tx, input), main);
     });
     sources.push(plan.sources);
     view.worlds.push(plan.summary);
@@ -113,7 +115,7 @@ async function stage(tx, design) {
     result.tasks.push({ task_id: task.id, title: task.title });
   }
   const fingerprint = await hashOf(design);
-  const preview = await hashOf({ fingerprint, view, sources });
+  const preview = await hashOf({ fingerprint, view, sources, ...(tx.ctx.space && { space: tx.ctx.space.id }) });
   return { fingerprint, preview, view, result };
 }
 

@@ -35,5 +35,9 @@ export async function startWorker(bindings) {
   const runtime = new Miniflare(convertV4MiniflareOptions({ ...workerOptions, rootPath: root, modules, modulesRoot: root, bindings }));
   const { DB } = await runtime.getBindings();
   await DB.batch(migrationStatements().map((statement) => DB.prepare(statement)));
-  return { DB, fetch: (url, options) => runtime.dispatchFetch(url, { redirect: 'manual', ...options }), stop: () => runtime.dispose() };
+  return {
+    DB, fetch: (url, options) => runtime.dispatchFetch(url, { redirect: 'manual', ...options }),
+    scheduled: async () => (await runtime.getWorker()).scheduled({ cron: '*/5 * * * *' }),
+    stop: () => runtime.dispose(),
+  };
 }

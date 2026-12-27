@@ -1,6 +1,8 @@
 // When somebody last looked at AEON in this browser, so a page can say what is new. A visit ends once nobody has looked
 // for half an hour. It stays in this browser; where nothing can be stored, nothing is called new.
-const KEY = 'aeon-visit';
+import { spaceId } from './space.mjs';
+
+const KEY = `aeon-visit:${spaceId}`;
 const AWAY = 30 * 60_000;
 
 // since: when the visit before this one ended. seen: the last moment somebody looked. Both are null the first time.

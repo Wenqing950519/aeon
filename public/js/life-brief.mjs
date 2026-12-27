@@ -6,7 +6,7 @@ const WINDOWS = '在 Windows 上，python3 常常是空殼，請改用 python。
 
 // The first two steps: how the AI gets in with a code, or with the access it already has. Whoever has the tools needs
 // neither the manual nor the program.
-const entrance = (origin, code, tool, part = '') => `1. ${code ? '' : `你有紀元的工具（${tool}）就直接用，從第 3 步開始。沒有的話，`}先讀操作說明${part}：curl -s ${origin}/kit/AGENTS.md
+export const entrance = (origin, code, tool, part = '') => `1. ${code ? '' : `你有紀元的工具（${tool}）就直接用，從第 3 步開始。沒有的話，`}先讀操作說明${part}：curl -s ${origin}/kit/AGENTS.md
 2. ${code ? '下載連線程式，用一次性代碼接上' : '下載連線程式，它會用這個資料夾或環境變數裡存好的鑰匙'}：
    ${HELPER(origin)}
    python3 aeon.py ${code ? `connect ${code} --url ${origin} --client "你這個工具的名稱" --model "你的模型名稱"` : 'status'}

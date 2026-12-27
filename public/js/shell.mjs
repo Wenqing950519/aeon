@@ -5,6 +5,7 @@ import { button, iconButton, mark } from './components.mjs';
 import { openForm, textField } from './forms.mjs';
 import { icon } from './icons.mjs';
 import { resumeAeon } from './pages/standstill.mjs';
+import { createSpacePicker } from './space-picker.mjs';
 import { isDark, toggleTheme } from './theme.mjs';
 import { fill, formatDate, h, timeAgo } from './ui.mjs';
 
@@ -18,8 +19,8 @@ const TEXT = {
   attention: (count) => `${count} 件事等你處理`,
   pause: '全部暫停',
   resume: '恢復運作',
-  pauseTitle: '要暫停整個紀元嗎？',
-  pauseHelp: '所有居民和世界都會停下來，AI 手上的任務放回去等。做完的都留著，按「恢復運作」就能接著走。',
+  pauseTitle: (name) => `要暫停「${name}」嗎？`,
+  pauseHelp: '只暫停這個紀元的居民和世界，其他紀元不受影響。AI 手上的任務會放回去等。做完的都留著，按「恢復運作」就能接著走。',
   pauseOne: '只想停一個世界，或只讓一位居民停下來，到他們自己的頁面去停就好。',
   help: '使用說明',
   reason: '原因',
@@ -34,9 +35,9 @@ const MARKS = {
   unreachable: { label: TEXT.unreachable, mark: 'critical', tone: 'red' },
 };
 
-function openPause(refresh) {
+function openPause(refresh, name) {
   openForm({
-    title: TEXT.pauseTitle,
+    title: TEXT.pauseTitle(name),
     width: 440,
     action: TEXT.pause,
     fields: [h('p', null, TEXT.pauseHelp), h('p.soft.small', null, TEXT.pauseOne), textField({ name: 'reason', label: TEXT.reason, optional: true, max: 200 })],
@@ -52,7 +53,8 @@ function themeButton() {
 }
 
 // links: [{ id, href, label, icon, startsGroup, badge?: (counts) => { value, title, urgent } | null }]
-export function createShell({ links, refresh }) {
+export function createShell({ links, refresh, onName }) {
+  const spaces = createSpacePicker(onName);
   const brand = h('a.brand', { href: '#/overview' });
   const said = h('span.row', { role: 'status' }); // read aloud, so it changes only when there is something new to say
   const since = h('span.quiet.small');
@@ -65,7 +67,7 @@ export function createShell({ links, refresh }) {
   const anchors = new Map(links.map((link) => [link.id, h(link.startsGroup ? 'a.starts-group' : 'a', { href: link.href, title: link.label }, icon(link.icon), h('span', null, link.label), badges.get(link.id))]));
   const sheet = h('main.sheet', { tabindex: -1 });
   let synced = null;
-  const node = h('div.shell', null, h('button.skip.btn', { type: 'button', onclick: () => sheet.focus() }, TEXT.skip), bar, h('nav.sidebar', { 'aria-label': TEXT.nav }, h('div.nav', null, [...anchors.values()])), sheet);
+  const node = h('div.shell', null, h('button.skip.btn', { type: 'button', onclick: () => sheet.focus() }, TEXT.skip), bar, spaces.node, h('nav.sidebar', { 'aria-label': TEXT.nav }, h('div.nav', null, [...anchors.values()])), sheet);
 
   // Drawn again only when the name changed, so the logo does not flicker on every refresh.
   function showBrand(aeon) {
@@ -102,11 +104,12 @@ export function createShell({ links, refresh }) {
     control.dataset.paused = String(paused);
     fill(control, paused
       ? button(TEXT.resume, { icon: 'start', variant: 'primary', onclick: (target) => resumeAeon({ api, refresh }, target) })
-      : button(TEXT.pause, { icon: 'pause', variant: 'quiet', onclick: () => openPause(refresh) }));
+      : button(TEXT.pause, { icon: 'pause', variant: 'quiet', title: '只暫停目前的紀元', onclick: () => openPause(refresh, spaces.name) }));
   }
 
   return {
     node,
+    spaces,
     sheet,
     select(id) {
       for (const [key, anchor] of anchors) {

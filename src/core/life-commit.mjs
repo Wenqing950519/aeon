@@ -1,6 +1,8 @@
 import { hashOf } from './canonical.mjs';
 import { EDITION, eligible, material, titleOf } from './district.mjs';
+import { saveDiscovery, viaSearch } from './discovery.mjs';
 import { AeonError } from './errors.mjs';
+import { countCompletion, timedFor } from './exploration.mjs';
 import { GROWTH_VERSION } from './growth.mjs';
 import { pinPerson } from './identity.mjs';
 import { onlyFields, readFlag, readObject, readOption, readText } from './input.mjs';
@@ -8,7 +10,7 @@ import { proposeLesson } from './lessons.mjs';
 import { ADDRESS, actionWhere, actorOf, address, checkAccess, contentOf, current, noted, recordYield, requireWriter, shortId } from './life-access.mjs';
 import { progressText } from './life-prepare.mjs';
 import { afterCommit } from './life-history.mjs';
-import { withheldQuotes } from './life-memory.mjs';
+import { quoteFilter, withheldQuotes } from './life-memory.mjs';
 import { BY_HAND } from './life-scope.mjs';
 import { free, invalidLife, saveLife } from './life-state.mjs';
 import { AEON_LOG, isoTime, transact } from './tx.mjs';
@@ -25,7 +27,7 @@ function reported(tx, row, input) {
 
 function goalChange(input, life, row) {
   if (input.goal === undefined) return {};
-  if (row.decision.kind !== 'read' || row.decision.directed || row.attempts > 1) throw new AeonError('life_scope');
+  if (!['read', 'discover'].includes(row.decision.kind) || row.decision.directed || row.attempts > 1) throw new AeonError('life_scope');
   const value = readObject(input, 'goal');
   const action = readOption(value, 'action', ['set', 'complete', 'drop']);
   onlyFields(value, action === 'set' ? ['action', 'text'] : ['action']);
@@ -45,7 +47,7 @@ function resultOf(tx, life, row, input) {
   const fields = ['outcome', 'open_question', 'web_question', 'lesson', 'publish', 'goal'];
   onlyFields(input, kind === 'web' ? [...fields, 'observed', 'fetched_at'] : fields);
   const published = readFlag(input, 'publish');
-  if (published && (!life.social || kind !== 'read')) throw new AeonError('life_scope');
+  if (published && (!life.social || (!life.enabled && life.session?.exploration) || kind !== 'read')) throw new AeonError('life_scope');
   const result = {
     ...goalChange(input, life, row),
     source, outcome, published, observed: null, verification: 'reflection', fetched_at: null,
@@ -86,6 +88,12 @@ async function checkQuestions(store, life, input, result) {
   const hidden = [];
   if (typeof input.lesson?.text === 'string') hidden.push(input.lesson.text);
   if (result.verification === 'reported') hidden.push(result.observed);
+  const discovery = result.discovery;
+  if (discovery) {
+    const excerpts = [discovery.text, discovery.query, ...(discovery.results ?? []).map((hit) => hit.summary),
+      ...(discovery.hits ?? []).map((hit) => hit.text)];
+    hidden.push(...excerpts.filter(Boolean));
+  }
   const withheld = await withheldQuotes(store, life.resident_id, hidden);
   if (result.goal?.text && withheld(result.goal.text)) invalidLife('goal', '目標不可抄入待審心得。', 'cannot quote a withheld lesson');
   for (const field of changed) {
@@ -95,9 +103,34 @@ async function checkQuestions(store, life, input, result) {
   }
 }
 
-async function record(tx, life, row, input, payload_hash) {
+function privateLesson(tool, input) {
+  if (typeof input.lesson?.text !== 'string') return;
+  const matches = quoteFilter([], [input.lesson.text]);
+  if ([tool.text, tool.commitment, tool.resource].some((text) => text && matches(text))) {
+    invalidLife('lesson', '請把待審心得和這次分享的文字分開。', 'do not share a private lesson');
+  }
+}
+
+async function outcomeOf(tx, life, row, input, scope) {
   const result = resultOf(tx, life, row, input);
+  if (result.published && scope && !scope.social) throw new AeonError('life_scope');
+  if (row.decision.kind === 'discover' && result.outcome === 'ok') {
+    privateLesson(row.decision.tool, input);
+    const discovery = await saveDiscovery(tx, life, scope, row);
+    result.discovery = discovery;
+    result.verification = 'discovery';
+    if (discovery.status !== 'ok') {
+      result.outcome = 'unavailable';
+      if (viaSearch(row.decision)) result.web_question = life.web_question || row.decision.intent;
+    }
+  }
   await checkQuestions(tx.store, life, input, result);
+  return result;
+}
+
+async function record(tx, life, row, input, { payload_hash, scope }) {
+  const result = await outcomeOf(tx, life, row, input, scope);
+  countCompletion(tx, scope, row.decision, result);
   const evidence = await classify(tx, row, result);
   const lesson = await learning(tx, life, row, result, input);
   result.growth_version = GROWTH_VERSION;
@@ -108,6 +141,7 @@ async function record(tx, life, row, input, payload_hash) {
   const next = saveLife(tx, life, { ...changes, ...(changes.wake_at || byHand ? free : {}) });
   const receipt = {
     ...address(next), action_id: row.action_id, accepted: true, replayed: false, remaining: next.remaining,
+    ...(result.discovery && { discovery: result.discovery }),
     at: tx.at, outcome: result.outcome, released: !next.owner, lesson,
     next_steps: byHand ? 'Saved and released.' : next.owner ? 'Saved. Call life_next with the same request_id for the latest packet, or call life_yield.' : 'Rest recorded and released. Do not wake this resident until due.',
   };
@@ -141,12 +175,13 @@ export async function lifeCommit(ctx, key, input) {
       if (row.author !== key.id || digest !== row.payload_hash) throw new AeonError('life_conflict');
       return { ...row.receipt, replayed: true };
     }
+    const scope = await timedFor(tx, key, 'commit');
     requireWriter(life, key, input, tx.at);
     await pinPerson(tx, resident_id);
     current(life, input);
     if (!row || life.pending_id !== action) throw new AeonError('life_pending');
     const result = readObject(input, 'result');
     if (result.outcome !== 'unknown' && (row.generation !== life.generation || row.author !== key.id)) throw new AeonError('life_stale');
-    return record(tx, life, row, result, digest);
+    return record(tx, life, row, result, { payload_hash: digest, scope });
   });
 }

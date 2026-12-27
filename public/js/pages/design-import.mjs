@@ -70,7 +70,7 @@ function worldRow(world, templates) {
 
 function taskRow({ title, brief, deliverable, resident }) {
   return h('li.design-item', null,
-    h('h3', null, title, h('span.soft', null, ' · ', resident ? '紀元一 ／ ' + resident : '不指定居民')),
+    h('h3', null, title, h('span.soft', null, ' · ', resident ? '本紀元 ／ ' + resident : '不指定居民')),
     h('p.prose.small', null, brief), h('p.prose.small.soft', null, '要交回什麼 · ', deliverable));
 }
 

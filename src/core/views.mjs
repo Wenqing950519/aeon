@@ -1,5 +1,6 @@
 // Read models for the pages of a single task and a single world. The lists have files of their own.
 import { hashOf } from './canonical.mjs';
+import { mainListName } from './eras.mjs';
 import { mustFind } from './errors.mjs';
 import { helpersFor } from './helpers.mjs';
 import { isStudy } from './identity.mjs';
@@ -64,17 +65,18 @@ async function listRulings(store, id) {
 }
 
 // A study may seat people from other eras. Only its own log says from which.
-async function addEras(store, id, people) {
+async function addEras(ctx, id, people) {
+  const { store } = ctx;
   if (!isStudy(id)) return;
   const created = await store.get('events', { world_id: id, kind: 'world_created' });
-  for (const person of people) person.era = created.data.seats.find((s) => s.seat === person.seat)?.era ?? '紀元一';
+  for (const person of people) person.era = created.data.seats.find((s) => s.seat === person.seat)?.era ?? mainListName(ctx);
 }
 
 export async function worldDetail(ctx, id) {
   const { store } = ctx;
   const { state, ...row } = mustFind(await store.get('worlds', { id }), 'world');
   const people = await describePeople(store, row);
-  await addEras(store, id, people);
+  await addEras(ctx, id, people);
   const names = Object.fromEntries(people.map(({ seat, name }) => [seat, name]));
   const [[world], tasks, rulings, decisions] = await Promise.all([
     describeWorlds(store, [row]),

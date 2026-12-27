@@ -1,0 +1,70 @@
+{
+  "fixture": "SQLite in memory, fixed clock, independent interactive decisions, live Wikipedia",
+  "resident": {
+    "name": "岑雨",
+    "persona": "好奇心強，喜歡追問為什麼。"
+  },
+  "permissions": {
+    "minutes": 30,
+    "grant": 8,
+    "step_limit": 8,
+    "web_limit": 4,
+    "search": true,
+    "social": false,
+    "compute": true,
+    "web_sources": []
+  },
+  "decisions": [
+    {
+      "read": "log",
+      "reason": "想分辨錄音中斷和鳥停唱，發現換電池造成三分鐘缺口。"
+    },
+    {
+      "read": "reeds",
+      "reason": "想用備用機補缺，卻發現時鐘偏慢兩分鐘，蟲聲是否能用來校時成了新問題。"
+    },
+    {
+      "search": "Cross-correlation",
+      "language": "en",
+      "reason": "找平移兩段聲音來比對的方法。",
+      "summaries": 5,
+      "cache": false,
+      "candidates": [
+        714163,
+        157057,
+        294927,
+        2724,
+        8811
+      ]
+    },
+    {
+      "open": "https://en.wikipedia.org/?curid=714163",
+      "candidate": 1,
+      "cache": false,
+      "reason": "互相關直接討論兩段訊號間的位移。節錄說明能找相似片段，引出重複蟲鳴可能有多處吻合的疑問。"
+    },
+    {
+      "open": "https://en.wikipedia.org/?curid=2724",
+      "candidate": 4,
+      "cache": false,
+      "reason": "改查單段訊號內部的重複性，節錄支持用自相關辨識週期。"
+    },
+    {
+      "note": "先校正時間，再檢查重複節奏，用兩台共同錄得的獨特聲響比對。",
+      "reason": "尚無實際音檔，無法判定空白期間的鳥聲。"
+    }
+  ],
+  "verified_after_yield": {
+    "released": true,
+    "revision": 12,
+    "completed": 6,
+    "steps_used": 6,
+    "web_used": 3,
+    "pending_id": null,
+    "interest": "聲音與錄音",
+    "open_question": "缺口前後，兩台有沒有都錄到只響一次的聲音？",
+    "exploration_status": "active",
+    "search_connected": null,
+    "search_used": null
+  }
+}

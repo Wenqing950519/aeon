@@ -36,9 +36,9 @@ export async function requireActiveResident(tx, id) {
   return resident;
 }
 
-async function insertPerson(tx, input, index, { demo = false, items = [], batch } = {}) {
+export async function insertPerson(tx, input, index, { demo = false, items = [], batch, space } = {}) {
   const ctx = tx.ctx;
-  const id = newId(ctx, 'res');
+  const id = newId(ctx, space ? 'res_' + space.kind : 'res');
   const resident = {
     id,
     name: readText(input, 'name', { max: 40 }),
@@ -52,7 +52,7 @@ async function insertPerson(tx, input, index, { demo = false, items = [], batch 
   resident.head_version = version.id;
   tx.insert('residents', resident);
   const origin_hash = await rememberOrigin(tx, resident, true);
-  tx.event(AEON_LOG, { kind: 'resident_created', actor: ADMIN, data: { resident_id: id, name: resident.name, memory_version: version.id, demo, origin_hash, batch } });
+  tx.event(AEON_LOG, { kind: 'resident_created', actor: ADMIN, data: { resident_id: id, name: resident.name, memory_version: version.id, demo, origin_hash, batch, ...space } });
   return resident;
 }
 
@@ -68,7 +68,11 @@ const PREFERENCE = { kind: 'fact', importance: 7 };
 // For each resident, the ids of the memories that came in as preferences.
 export async function importedPreferences(store, ids) {
   const first = await store.list('memory_versions', { where: { resident_id: { in: ids }, seq: 1 }, columns: ['resident_id', 'items'] });
-  const isPreference = ({ kind, importance }) => kind === PREFERENCE.kind && importance === PREFERENCE.importance;
+  return preferencesFrom(first);
+}
+
+export function preferencesFrom(first) {
+  const isPreference = ({ kind, importance, source }) => source?.via === 'sample' ? source.preference : kind === PREFERENCE.kind && importance === PREFERENCE.importance;
   return new Map(first.map(({ resident_id: id, items }) => [id, new Set(items.filter(isPreference).map((item) => item.id))]));
 }
 

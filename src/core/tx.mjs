@@ -121,6 +121,8 @@ function createTx(ctx) {
       const holdsMore = source || batch.some(({ op, table }) => op !== 'require' && !HERE_ONLY.includes(table));
       const stamp = newId(ctx, 'chg');
       batch.push(...['aeon', ...(holdsMore ? ['contents'] : [])].map((id) => ({ op: 'put', table: 'changes', row: { id, stamp } })));
+      // A long read may cross a timed authorization boundary before the batch is ready.
+      if (this.validUntil && ctx.now() >= this.validUntil) throw new ConflictError();
       if (source) await ctx.store.commitFrom(source.file, source.rows, batch);
       else await ctx.store.commit(batch);
     },

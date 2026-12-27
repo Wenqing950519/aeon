@@ -39,6 +39,8 @@ export async function keepDailyCopy(ctx) {
 export async function keysToNowhere(store, other) {
   const [worlds, residents] = await Promise.all(['worlds', 'residents'].map(async (table) => new Set((await other.list(table, { columns: ['id'] })).map(({ id }) => id))));
   const isLost = (key) => {
+      // A local copy can predate the clock, the last reservation, or a stop.
+      if (key.id.startsWith('timed_')) return true;
     const people = groupOf(key) ?? [key.resident_id].filter(Boolean);
     return (key.world_id && !worlds.has(key.world_id)) || (people.length > 0 && !people.some((id) => residents.has(id)));
   };

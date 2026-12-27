@@ -196,7 +196,7 @@ const createTable = ([name, columns]) => {
 const appendOnly = (table) =>
   `CREATE TRIGGER IF NOT EXISTS ${table}_append_only BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT, '${table} is append only'); END`;
 
-export const DDL = [
+export const DATA_DDL = [
   ...Object.entries(TABLES).map(createTable),
   'CREATE UNIQUE INDEX IF NOT EXISTS era_name ON eras(name)',
   'CREATE UNIQUE INDEX IF NOT EXISTS cast_position ON cast_profiles(era_id, ordinal)',
@@ -232,6 +232,7 @@ export const DDL = [
   'CREATE INDEX IF NOT EXISTS event_kind ON events(world_id, kind, seq)',
   'CREATE INDEX IF NOT EXISTS event_who ON events(who)',
   'CREATE INDEX IF NOT EXISTS event_author ON events(author) WHERE author IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS event_author_sequence ON events(author, seq) WHERE author IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS event_about ON events(about) WHERE about IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS event_at ON events(at)',
   'CREATE INDEX IF NOT EXISTS lesson_status ON lessons(status)',
@@ -259,6 +260,13 @@ export const DDL = [
   appendOnly('snapshots'),
   appendOnly('research_copies'),
   "CREATE TRIGGER IF NOT EXISTS life_receipt_final BEFORE UPDATE ON life_actions WHEN OLD.committed_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'confirmed steps are final'); END",
+];
+
+// Shared by every space. Neither the directory nor the transaction guard belongs in a backup.
+export const DDL = [
+  ...DATA_DDL,
+  'CREATE TABLE IF NOT EXISTS spaces (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, archived INTEGER NOT NULL, created_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS commit_guards (held INTEGER NOT NULL, CONSTRAINT commit_guard CHECK (held = 1))',
 ];
 
 // A number for the tables this program expects. The local driver keeps it in every file it made or brought up to date.

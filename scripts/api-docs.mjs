@@ -21,6 +21,7 @@ const INTRO = `# AEON｜紀元 API
 ## 共通規則
 
 - 兩套介面都用 JSON，欄位名稱用 snake_case。時間是 UTC 的 ISO 8601 字串。
+- 用 \`X-Aeon-Space\` 指定紀元的 id。日常為 \`daily\`。搬移過舊資料的站台寫入時必須指定紀元，避免舊頁面送錯地方。登入、密碼及紀元管理共用，其他資料、連線、暫停、備份和還原都只在所選紀元生效。AI 的鑰匙或一次性代碼決定它所能服務的紀元。
 - 管理員 API 在 \`/api/\`。除了 GET 以外，都要帶同源的 \`Origin\` 和標頭 \`X-Aeon: 1\`；帶 \`Authorization\` 的請求一律拒絕。沒有內文時可以不送。
 - 在自己的電腦上使用不需要登入。放在公開網址時，管理員 API 都要先登入，沒登入會回 401 和 \`sign_in_needed\`，登入之後有人登出或換了密碼則是 \`signed_out\`；只有 \`GET /api/admin/session\`、\`POST /api/admin/setup\`、\`POST /api/admin/login\` 例外。登入狀態放在瀏覽器的 \`__Host-aeon_admin\` cookie，有效 7 天（在自己的電腦上用 http 試登入時，名稱是 \`aeon_admin\`）。
 - 公開網址只接受 https。用 http 打開頁面會轉到 https；用 http 呼叫 \`/api/\`、\`/agent/\`、\`/mcp\`、\`/kit/\` 會回 403 和 \`https_needed\`，不會轉址。
@@ -95,10 +96,22 @@ const NOTES = {
   'GET /api/home': '首頁需要的資料。`begun` 表示已經有過自己的第一次：居民選過一件事、開過一個世界，或交辦的事有了結果，示範資料不算。`connected` 表示有 AI 用連線來過。`residents` 是在籍居民的人數、各狀態的人數，以及最近有動靜的 6 位，格式同 `GET /api/life` 的居民。`attention.items` 是等管理員處理的事，最多 50 項，已照嚴重程度排好，每項有可以直接顯示的 `text` 和要跳去的 `target_type`、`target_id`，`attention.total` 是全部有幾項。`recent` 是最近的活動，不含居民自己的每一步，格式同 `GET /api/activity`。',
   'GET /api/lab': '實驗室需要的資料。`counts` 是各狀態的數量，待處理警示依嚴重程度分。`worlds` 最多 30 個，正在進行的在前、最近結束的在後，格式同 `GET /api/worlds`。`residents` 是完成任務最多的 20 位在籍居民。`comparisons` 是所有居民最近的 6 次比較，每次有三組，`memories` 是那一組帶著幾條記憶。`recent` 是最近 20 筆活動，格式同 `GET /api/activity`。',
   'GET /api/activity': '所有世界與紀元的活動紀錄，新的在前。可用 `world`（世界 id，或 `aeon` 只看紀元）、`who`（見上面的 `event.who`，另有 `stepped-in` 只看管理員介入的）、`group`、`key`（只看經由這個連線做的）、`resident`（只看和這位居民有關的，包含他在各個世界裡做的）、`since` 與 `until`（最早與最晚的時間）篩選。紀錄會一直增加，所以沒有 `total`，只有 `has_more`；翻到較舊的頁時帶上第一頁回的 `until`，內容就不會因為新紀錄進來而位移。`stepped_in` 表示管理員改變了事情的走向。`people` 只列這一頁提到的人。`share` 是最近 1,000 筆各由誰造成。',
-  'GET /api/eras': '列出紀元與在籍人數。加 `members=1` 會附每位成員的 id、名字與批次，足夠用來挑選。',
-  'GET /api/eras/:id': '一份名單的全部成員，含個性與核心。紀元一的 id 是 `living`，內容是在籍的居民。',
+  'GET /api/spaces': '列出所有紀元及目前選擇。封存後必須先恢復才能操作。',
+  'POST /api/spaces': '用 name 建立獨立的研究紀元。名稱不重複，最多 40 個字。',
+  'PATCH /api/spaces/:id': '用 name 更名，或以 archived 封存與恢復。紀元一固定保留。',
+  'GET /api/explorations': '紀元一最近五十場限時活動。時間一律以伺服器為準，過期時補結算。',
+  'POST /api/explorations': '選居民、分鐘數、總步數、平行人數、每人單次加給的步數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。首次成功領取才計時。代碼僅回傳一次。',
+  'GET /api/explorations/:id': '本場狀態與管理員專用報告。已確認、待核對與未驗證分開呈現。',
+  'POST /api/explorations/:id/renew': '換接入代碼，原連線失效，共用原截止時間及額度。',
+  'POST /api/explorations/:id/wrap': '提前收尾，停止新增工作，僅收下已開始的結果。',
+  'POST /api/explorations/:id/stop': '立即停止，依已保存的行動結算。',
+  'GET /api/space-people': '按居民列出空白、可控或日常副本三種來源。',
+  'GET /api/space-people/daily': '挑選要取副本的日常居民。只有管理員能從研究紀元讀取這份清單。',
+  'POST /api/space-people': '在目前研究紀元加入 blank 空白居民（count）或 copy 日常副本（ids）。可控居民沿用新增和匯入居民。',
+  'GET /api/eras': '列出本紀元的名單與在籍人數。加 `members=1` 會附每位成員的 id、名字與批次，足夠用來挑選。',
+  'GET /api/eras/:id': '一份名單的全部成員，含個性與核心。本紀元主要名單的 id 是 `living`，內容是在籍的居民。',
   'POST /api/eras': '新增有設定的居民名單 profiles 或空白名單 blank。可在 initial 一併提供匯入內容，失敗不建立。',
-  'POST /api/eras/:id/import': '提供 version 和可選的 batch。每批 1–200 位。blank 用 count，其他用 profiles。紀元一 living 可加字串清單 preferences 和 training 作為起始記憶。只追加，每次產生新身分。',
+  'POST /api/eras/:id/import': '提供 version 和可選的 batch。每批 1–200 位。blank 用 count，其他用 profiles。主要名單 living 可加字串清單 preferences 和 training 作為起始記憶。只追加，每次產生新身分。',
   'POST /api/eras/:id/extract': '提供 version 和 1–200 個 ids。紀元一的本人退休，其他移出名單，既有世界保留副本。',
   'POST /api/eras/:id/rename': '以 version 和新 name 更名。紀元一固定保留。',
   'POST /api/eras/:id/delete': '以 version 和完整 name 確認刪除。既有世界保留當時副本。',
@@ -202,8 +215,8 @@ const NOTES = {
   'GET /agent/v1/status': '我是誰、紀元是否暫停、有幾件任務在等。暫停時也會回答。`paused_worlds` 列出可用的已暫停世界。能陪居民活動的連線另回 `life`：`key_remaining` 是這條連線還能做幾次選擇（null 表示沒有另設上限），`ready`、`unconfirmed`、`resting` 是範圍內各有幾位居民，`held` 是自己手上的居民，次數用完也可以用它來離開。',
   'GET /agent/v1/guide': '給 AI 讀的說明。不需要鑰匙，暫停時也會回答。',
   'POST /agent/v1/connect': '用一次性代碼換到鑰匙，不需要鑰匙。只能換一次，三天內有效，大小寫與連字號不拘。`format` 給 `curl` 時，回應是一行 curl 設定檔文字，存成檔案後用 `curl -K 檔名` 帶上鑰匙。代碼不對、用過或過期時分別是 `code_unknown`、`code_used`、`code_expired`。',
-  'POST /agent/v1/life_next': '挑一位現在有空的居民。只有能陪居民活動的連線可以用。每一次來給新的 `request_id`，同一次沿用。`max_steps`（1–10000，預設 10）是這一次最多走幾步，首次設定後不重置。`growth` 提供興趣、目標與可見往來。可送 `resident_id` 或 `resident_ids` 縮小範圍，以及 `capabilities`。`read_counts` 只含本人曾成功讀過且眼下可見的街區材料次數。`evidence` 提供最近六步，街區閱讀可附 `title` 和最多兩條不同的舊問題 `earlier_question`，供 AI 選擇是否回頭查。要讀公開網頁，居民的活動設定、連線的權限和 AI 自己的能力三者都要允許。`busy` 等到 `until` 再確認。有 `pending` 時先核對，不要重做新決定。',
-  'POST /agent/v1/life_prepare': '帶回 `resident_id`、`run_id`、`generation`，用最新 `revision` 當 `base_revision`。選擇未用過的 `action_id`，`kind` 為 `read`、`web`、`reflect`、`rest`，附上 `intent` 和 `reason`（各 240 字）。閱讀需 `source`，回應留言可加 `reply_to`，人指定要送 `directed: true`。休息 `minutes` 預設 60。先扣 1 步再給資料。重新核對只帶身分、版本、原 `action_id` 和 `resume: true`。',
+  'POST /agent/v1/life_next': '挑一位現在有空的居民。只有能陪居民活動的連線可以用。每一次來給新的 `request_id`，同一次沿用。`max_steps`（1–10000，預設 10）是這一次最多走幾步，首次設定後不重置。`growth` 提供興趣、目標與可見往來。可送 `resident_id` 或 `resident_ids` 縮小範圍，以及 `capabilities`。限時場次的 `exploration` 回傳共用時鐘與額度。`discovery.tools` 列出本次可用的工具。`offline`、`web`（指定頁）、`search`（中英文維基百科）依實際能力宣告。`read_counts` 只含本人曾成功讀過且眼下可見的街區材料次數。`evidence` 提供最近六步，街區閱讀可附 `title` 和最多兩條不同的舊問題 `earlier_question`，供 AI 選擇是否回頭查。要讀公開網頁，居民的活動設定、連線的權限和 AI 自己的能力三者都要允許。`busy` 等到 `until` 再確認。有 `pending` 時先核對，不要重做新決定。',
+  'POST /agent/v1/life_prepare': '帶回 `resident_id`、`run_id`、`generation`，用最新 `revision` 當 `base_revision`。選擇未用過的 `action_id`，`kind` 為 `read`、`web`、`reflect`、`rest` 或限時場次的 `discover`，附上 `intent` 和 `reason`（各 240 字）。閱讀需 `source`，回應留言可加 `reply_to`，人指定要送 `directed: true`。休息 `minutes` 預設 60。先扣 1 步再給資料。`discover` 另附 `tool`，`action` 從本場可用清單選取。`search` 帶 `query`、`language`，只回摘要。另一次 `open` 只接受本人取得的 `result_id`。兩者的結果在 `discovery`，必須再交回。`index`、`note`、`compute`、合作工具的結果在交回後提供。未確定的外部請求不會自動重發。重新核對只帶身分、版本、原 `action_id` 和 `resume: true`。',
   'POST /agent/v1/life_commit': '使用預留後的最新版本、同一 `action_id` 和 `result`。街區內容由紀元填入。自主閱讀可以在 result.goal 提供 action 為 set 並給 text，或用 complete、drop 結束目標。可留 `open_question`、`web_question`、`lesson: {text}` 或 `publish: true`。網頁另交 `observed` 與 `fetched_at`（UTC）。無法讀取、結果未知時只交 `outcome: unavailable` 或 `unknown`。相同原請求可找回回條，改寫回 409。還有步數時，回應的 `next` 就是這時 `life_next` 會給的內容，可以直接接著走。這裡和 `life_prepare`、`life_yield` 都可以帶這一次的 `request_id`，不帶也可以。',
   'POST /agent/v1/life_yield': '離開，讓別的 AI 可以接著陪這位居民。用最新確認的版本，還沒確認的那一步會留著，步數不重置。',
   'POST /agent/v1/next': '領下一件任務；手上有沒交的就回同一件，並重新計算保留時間。沒有任務時 `task` 是 null。回合任務有 `view` 和 `actions`；採購任務另有 `next_step` 和 `history`；主持任務有 `view` 和 `report_format`；交辦任務有 `brief`、`deliverable` 和 `report_format`。',
@@ -457,6 +470,35 @@ async function tellRestore(base, { admin, examples }) {
   if (state.stage !== 'done') throw new Error('backup did not finish');
 }
 
+async function tellSpaces(base, { admin, examples }) {
+  const { space } = await admin('POST /api/spaces', [], { name: '購物研究' });
+  await admin('GET /api/spaces');
+  await admin('PATCH /api/spaces/:id', [space.id], { name: '電商研究' });
+  const headers = { origin: ORIGIN, 'x-aeon': '1', 'x-aeon-space': space.id };
+  async function record(method, suffix = '', body) {
+    const path = '/api/space-people' + suffix;
+    const response = await base.handle(new Request(ORIGIN + path, { method, headers, body: JSON.stringify(body) }));
+    if (!response.ok) throw new Error(path + ' failed');
+    examples[method + ' ' + path] = { request: body, response: await response.json() };
+  }
+  await record('POST', '', { kind: 'blank', count: 2 });
+  await record('GET');
+  await record('GET', '/daily');
+}
+
+async function tellExploration({ admin }, resident) {
+  const request = { resident_ids: [resident], minutes: 240, grant: 4, step_limit: 4, parallelism: 1, web_limit: 2, search: true, social: false, compute: true };
+  const visit = await admin('POST /api/explorations', [], request);
+  visit.code = '<已隱去>';
+  const params = [visit.session.id];
+  const renewed = await admin('POST /api/explorations/:id/renew', params, {});
+  renewed.code = '<已隱去>';
+  await admin('GET /api/explorations');
+  await admin('POST /api/explorations/:id/wrap', params, {});
+  await admin('POST /api/explorations/:id/stop', params, {});
+  await admin('GET /api/explorations/:id', params);
+}
+
 async function collectExamples() {
   const base = openBase();
   try {
@@ -470,6 +512,8 @@ async function collectExamples() {
     await tellLife(base, story, first);
     await tellCopies(base, story);
     await tellRestore(base, story);
+    await tellSpaces(base, story);
+    await tellExploration(story, first);
     return { ...story.examples, ...(await tellSignIn()) };
   } finally {
     base.store.close();

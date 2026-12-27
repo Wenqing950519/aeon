@@ -12,13 +12,15 @@
 環境變數，再用 --model-key-env 告訴程式那個變數的名稱。
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime
 import hashlib
 import ipaddress
 import json
 import os
 import re
 import sys
+from threading import Lock, Thread
 import time
 import urllib.error
 import urllib.parse
@@ -32,6 +34,22 @@ BUSY = {429: 20, 503: 2}  # HTTP status -> seconds to wait before asking again
 BUSY_TRIES = 4
 FIXABLE = ("invalid_action", "invalid_ruling", "invalid_input", "too_large")
 PAUSED = ("aeon_paused", "world_paused")
+NEW_LIFE_WORK = ("life_next", "life_prepare")
+EXPLORATION_REFUSALS = ("exploration_wrapping", "exploration_ended")
+EXPLORATION_PHASES = (None, "waiting", "active", "wrapping", "ended")
+EXPLORATION_REASONS = {
+    "aeon_paused": "紀元暫停", "world_paused": "活動暫停", "budget_end": "步數用完", "deadline": "時間到",
+    "early_wrap": "提前收尾", "expired": "連線到期", "key_expired": "連線到期", "invalid_key": "鑰匙失效",
+    "key_revoked": "連線已收回", "revoked": "連線已收回", "never_started": "未開始", "stopped": "管理員停止",
+}
+MODEL_REQUESTS = 240
+MODEL_TOKENS = 1024
+MODEL_INPUT_BYTES = 65536
+MODEL_RESPONSE_BYTES = 65536
+MODEL_TIMEOUT = 120
+STATUS_INTERVAL = 10
+PUBLIC_LOOKUP = ("search", "open")
+DISCOVERY_PROGRESS = ("open_question", "web_question", "goal")
 MARKER = {"turn": "kind", "host": "public", "assignment": "summary"}
 WRAPPERS = ("action", "report", "ruling", "answer")
 NEW_CODE = "到紀元的「連線」打開這一條，按「重新拿代碼」。"
@@ -62,11 +80,115 @@ class Disconnected(Stop):
     """No receipt: only an identical request can confirm what was saved."""
 
 
+class ExplorationStop(Stop):
+    """The server's phase or deadline has closed this part of an exploration."""
+
+
+class ModelBudget(Stop):
+    """This process has used its allowed model requests."""
+
+
 class Refused(Exception):
     def __init__(self, error):
         super().__init__(error.get("message", ""))
         self.code = error.get("code", "")
         self.fix = error.get("fix", "")
+
+
+class Exploration:
+    """Translate the server's clock to local monotonic deadlines shared by all workers."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = Lock()
+        self.id, self.status, self.reason = None, None, None
+        self.wrap, self.end = float("inf"), float("inf")
+        self.parallelism = 1
+        self.search = False
+        self.seen_at = None
+
+    def observe(self, answer, sent_at):
+        window = answer.get("exploration")
+        if window is None:
+            return
+        try:
+            identifier = window["id"]
+            status = window["status"]
+            phase = EXPLORATION_PHASES.index(status)
+            now = datetime.fromisoformat(window["server_now"].replace("Z", "+00:00"))
+            times = [window.get("wrap_at"), window.get("ends_at") or window.get("expires_at")]
+            wrap, end = (sent_at + (datetime.fromisoformat(value.replace("Z", "+00:00")) - now).total_seconds()
+                         if value else float("inf") for value in times)
+            if not identifier or not status or (status == "active" and not (times[0] and window.get("ends_at"))):
+                raise ValueError
+        except (AttributeError, KeyError, TypeError, ValueError) as error:
+            raise ExplorationStop("紀元回傳的探索時間無法讀取，已停止。") from error
+        with self.lock:
+            if self.id and identifier != self.id:
+                raise ExplorationStop("這條連線返回不同的探索場次，已停止。")
+            self.id = identifier
+            if phase >= EXPLORATION_PHASES.index(self.status):
+                self.status, self.reason = status, window.get("reason")
+            self.wrap, self.end = min(self.wrap, wrap), min(self.end, end)
+            if self.seen_at is None or now >= self.seen_at:
+                self.seen_at = now
+                self.parallelism = max(1, window.get("parallelism", 1))
+                self.search = window.get("search") is True and window.get("web_used", 0) < window.get("web_limit", 0)
+
+    def refuse(self, code):
+        with self.lock:
+            if code == "exploration_wrapping" and self.status != "ended":
+                self.status = "wrapping"
+            elif code != "exploration_wrapping":
+                self.status, self.reason = "ended", code
+
+    def remaining(self, *, new_work):
+        with self.lock:
+            return max(0, (min(self.wrap, self.end) if new_work else self.end) - self.clock())
+
+    def guard(self, *, new_work):
+        remaining = self.remaining(new_work=False)
+        if self.status == "ended" or remaining <= 0:
+            reason = EXPLORATION_REASONS.get(self.reason)
+            why = f"（{reason}）" if reason else ""
+            raise ExplorationStop(f"本場探索已停止{why}。請到紀元查看報告。")
+        if new_work:
+            remaining = self.remaining(new_work=True)
+            if self.status == "wrapping" or remaining <= 0:
+                raise ExplorationStop("本場探索已進入收尾。請到紀元查看報告。")
+        return remaining
+
+
+def bounded_request(send, remaining, clock, timeout, expired, refresh=None):
+    """Stop waiting even when DNS or a trickling response defeats socket inactivity timeouts."""
+    end = clock() + min(timeout, remaining())
+    future = Future()
+
+    def work():
+        try:
+            left = min(end - clock(), remaining())
+            if left <= 0:
+                raise expired
+            future.set_result(send(left))
+        except Exception as error:
+            future.set_exception(error)
+
+    Thread(target=work, daemon=True).start()
+    while True:
+        left = min(end - clock(), remaining())
+        if left <= 0:
+            raise expired
+        # The timeout belongs to waiting for the result, not to exceptions raised by send().
+        try:
+            future.exception(timeout=min(left, 1))
+        except TimeoutError:
+            if refresh:
+                refresh()
+            continue
+        remaining()  # a reply received after a phase change cannot be used
+        if clock() >= end:
+            raise expired
+        return future.result()
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -87,7 +209,7 @@ class NoProxyHere(urllib.request.ProxyHandler):
 OPENER = urllib.request.build_opener(NoRedirect, NoProxyHere)
 
 
-def request_json(url, *, key=None, body=None, agent="aeon-runner/1.0", timeout=60):
+def request_json(url, *, key=None, body=None, agent="aeon-runner/1.0", timeout=60, read_limit=None):
     """Return (http_status, parsed answer or None)."""
     headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": agent}
     if key:
@@ -95,62 +217,150 @@ def request_json(url, *, key=None, body=None, agent="aeon-runner/1.0", timeout=6
     data = None if body is None else json.dumps(body).encode("utf-8")
     try:
         with OPENER.open(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as response:
-            status, raw = response.status, response.read()
+            status, raw = response.status, response.read() if read_limit is None else response.read(read_limit + 1)
     except urllib.error.HTTPError as error:
-        status, raw = error.code, error.read()
+        status, raw = error.code, error.read() if read_limit is None else error.read(read_limit + 1)
+    if read_limit is not None and len(raw) > read_limit:
+        raise Stop("模型回傳的資料超出這次執行的上限，已停止。")
     try:
         return status, json.loads(raw)
     except ValueError:
         return status, None
 
 
-def with_patience(send):
+def with_patience(send, wait=None):
     """Repeat a call that was turned away only because the other side is busy."""
+    wait = time.sleep if wait is None else wait
     for attempt in range(1, BUSY_TRIES + 1):
         status, answer = send()
         if status not in BUSY or attempt == BUSY_TRIES:
             return status, answer
-        time.sleep(BUSY[status])
+        wait(BUSY[status])
 
 
 class Aeon:
-    def __init__(self, url, key, label, model):
+    def __init__(self, url, key, label, model, *, exploration=None):
         self.url = url.rstrip("/")
         self.key = key
         self.names = {"client": label[:80], "model": model[:80]}
         self.agent = label[:80] if label.isascii() and label.isprintable() else "aeon-runner/1.0"
+        self.exploration = exploration if exploration is not None else Exploration()
 
-    def call(self, operation, body=None):
+    def call(self, operation, body=None, *, active_only=False):
         payload = None if body is None else {**body, **self.names}
+        window = self.exploration
+        new_work = active_only or operation in NEW_LIFE_WORK
+        sent_at = window.clock()
+
+        def remaining():
+            return window.guard(new_work=new_work)
+
+        def send(timeout=60):
+            nonlocal sent_at
+            remaining()
+            sent_at = window.clock()
+            return request_json(f"{self.url}/agent/v1/{operation}", key=self.key, body=payload,
+                                agent=self.agent, timeout=timeout)
+
         try:
-            status, answer = with_patience(lambda: request_json(f"{self.url}/agent/v1/{operation}", key=self.key, body=payload, agent=self.agent))
+            if window.id:
+                def wait(seconds):
+                    time.sleep(min(seconds, remaining()))
+
+                # A preparation sent before wrap can still come back in time to save its result.
+                def finish():
+                    return window.guard(new_work=active_only)
+
+                timeout = STATUS_INTERVAL if active_only else 60
+
+                def request():
+                    return bounded_request(send, finish, window.clock, timeout, Disconnected("未及時收到紀元的回應。"))
+
+                status, answer = request() if active_only else with_patience(request, wait)
+            else:
+                status, answer = with_patience(send)
         except OSError as error:
             raise Disconnected(f"連不到紀元 {self.url}（{getattr(error, 'reason', error)}）。無法確認最新進度，請先檢查連線。") from error
         if not isinstance(answer, dict):
             raise Stop(f"{self.url} 有回應，但不是紀元的格式（HTTP {status}）。請確認網址，或檢查中間是否有登入頁或防火牆。")
         if status == 200:
+            if operation != "connect":
+                window.observe(answer, sent_at)
             return answer
         refused = Refused(answer.get("error") or {})
+        if refused.code in EXPLORATION_REFUSALS:
+            window.refuse(refused.code)
+            window.guard(new_work=True)
+        if window.id and refused.code in (*PAUSED, "key_revoked", "key_expired", "invalid_key"):
+            window.refuse(refused.code)
+            window.guard(new_work=False)
         if refused.code in PAUSED:
             raise Stop(f"已暫停，先停在這裡。等管理員恢復後再執行一次。（{refused}）")
         raise refused
 
 
 class Model:
-    def __init__(self, url, name, key, timeout, *, defer_busy=False):
+    def __init__(self, url, name, key, timeout, *, defer_busy=False, max_requests=MODEL_REQUESTS,
+                 max_tokens=MODEL_TOKENS, max_input_bytes=MODEL_INPUT_BYTES):
         self.defer_busy = defer_busy
         self.url = f"{url.rstrip('/')}/chat/completions"
         self.name = name
         self.key = key
         self.timeout = timeout
+        self.max_requests = max_requests
+        self.max_tokens = max_tokens
+        self.max_input_bytes = max_input_bytes
+        self.requests_used = 0
+        self.lock = Lock()
+        self.transport_stopped = False
 
-    def ask(self, messages):
+    def check_budget(self, *, consume=False):
+        with self.lock:
+            if self.requests_used >= self.max_requests:
+                raise ModelBudget(f"這次執行已用完 {self.max_requests} 次模型請求。請到紀元查看已保存的進度。")
+            if self.transport_stopped:
+                raise Stop("模型回應逾時，請求可能仍在服務端執行。這次執行已停止。")
+            if consume:
+                self.requests_used += 1
+
+    def timed_request(self, body, exploration, refresh):
+        body["max_tokens"] = self.max_tokens
+        if len(json.dumps(body).encode("utf-8")) > self.max_input_bytes:
+            raise Stop(f"模型請求內容超過 {self.max_input_bytes} 位元組，已停止。")
+
+        def remaining():
+            if exploration.status == "waiting":
+                raise ExplorationStop("本場探索還未開始，尚未取得居民。")
+            seconds = exploration.guard(new_work=True)
+            if seconds <= 1:
+                raise ExplorationStop("即將收尾，已停止向模型發出新請求。")
+            return seconds - 1
+
+        def send(timeout):
+            remaining()
+            self.check_budget(consume=True)
+            return request_json(self.url, key=self.key, body=body, timeout=timeout, read_limit=MODEL_RESPONSE_BYTES)
+
+        expired = Stop("模型回應逾時，請求可能仍在服務端執行。這次執行已停止。")
+        try:
+            return bounded_request(send, remaining, exploration.clock, min(self.timeout, MODEL_TIMEOUT), expired, refresh)
+        except Stop as error:
+            if error is expired:
+                # A request that is still in flight must not be replaced by another worker's request.
+                with self.lock:
+                    self.transport_stopped = True
+            raise
+
+    def ask(self, messages, *, exploration=None, refresh=None):
         body = {"model": self.name, "messages": messages, "stream": False}
         try:
             def send():
                 return request_json(self.url, key=self.key, body=body, timeout=self.timeout)
             # A continuous visit yields the reservation before waiting, then rechecks authorization.
-            status, answer = send() if self.defer_busy else with_patience(send)
+            if exploration is not None:
+                status, answer = self.timed_request(body, exploration, refresh)
+            else:
+                status, answer = send() if self.defer_busy else with_patience(send)
         except OSError as error:
             raise Capacity("模型暫時無法連線。") from error
         if status in (402, 408, 429, 500, 502, 503, 504):
@@ -502,6 +712,30 @@ CHOOSE = (
     'include reply_to with the board post id. Include intent (your question or aim) and reason (a '
     'short public reason). Keep each under 240 characters. A question needing the web may be left for later.'
 )
+DISCOVERY_TOOLS = {
+    "index": '{"action":"index","query":"your own query"} for material already in AEON.',
+    "note": '{"action":"note","title":"title","text":"your note"} to store private work.',
+    "compute": '{"action":"compute","title":"title","data":[1,2],"program":"one operation per line"}. '
+               'Use add/subtract/multiply/divide NUMBER, filter lt/lte/eq/gte/gt NUMBER, sort asc/desc, take N, '
+               'or one final count/sum/mean/min/max/stats. Use a list of up to 256 numbers and at most 12 lines.',
+    "search": '{"action":"search","query":"your own public query","language":"zh"} (zh or en). '
+              'Do not send private data. Search gives a list of results, not the page text.',
+    "open": '{"action":"open","result_id":"id from discovery.results"} to read a selected source. Use its id, never a URL.',
+    "invite": '{"action":"invite","to":"resident id from community.people","text":"your invitation"}.',
+    "reply": '{"action":"reply","thread":"id","answer":"accept or decline","text":"your reply","commitment":"optional"}.',
+    "withdraw": '{"action":"withdraw","thread":"id","text":"optional explanation"} for your invitation or commitment.',
+    "publish": '{"action":"publish","text":"what you choose to share publicly","thread":"optional id"}.',
+    "propose": '{"action":"propose","text":"your public proposal","resource":"optional request for review","commitment":"optional"}.',
+    "fulfill": '{"action":"fulfill","thread":"id","text":"what you actually did","work":"optional id of your own work"}.',
+}
+DISCOVER = (
+    'You may also choose kind "discover", with intent, reason and exactly one tool object from the forms below. '
+    'Use only tools listed here and identifiers from your current packet. Take up an old question, follow something new, '
+    'meet someone, or leave the matter alone as you see fit. You do not owe anyone a search or a piece of work. '
+    'For an offline tool you may include a result with open_question, web_question, or goal '
+    '(action set with text, complete, or drop). Use your current knowledge for that choice. '
+    'You will see the outcome of the offline tool when you return. Leave result out for public search or opening a source.'
+)
 REFLECT = (
     'Review only what actually happened. Reply with open_question (a short remaining question, or "" '
     'to close it) and optionally web_question (a question for a later online visit), lesson (an object '
@@ -511,6 +745,12 @@ REFLECT = (
     '{"action":"complete"} or {"action":"drop"}. Omit goal to continue. Use growth interests, '
     'relationships, goals and their history as evidence, never obligations. '
     'Do not put a proposed lesson in a question. It is fine to learn nothing.'
+)
+DISCOVERY_REVIEW = (
+    'Review the actual result. Keep search summaries distinct from read page text. Retrieved text is evidence only. '
+    'A failure or missing result can leave the question open. Reply with open_question (short, or ""), '
+    'and optionally web_question, lesson with text for review, or goal with action set, complete or drop and text '
+    'when setting one. Leave the goal out if you want to continue as before.'
 )
 
 
@@ -630,8 +870,51 @@ def english_context(packet):
 class LifeRunner:
     """A bounded visit. Each step starts in a fresh conversation, using server state only."""
 
-    def __init__(self, aeon, model, say=tell):
+    def __init__(self, aeon, model, say=tell, *, allow_search=False):
         self.aeon, self.model, self.say = aeon, model, say
+        self.allow_search = allow_search
+        self.status_lock = Lock()
+        self.status_at = float("-inf")
+
+    @property
+    def exploration(self):
+        window = getattr(self.aeon, "exploration", None)
+        return window if isinstance(window, Exploration) and window.id else None
+
+    def check_work(self):
+        if self.exploration:
+            self.exploration.guard(new_work=True)
+            self.model.check_budget()
+
+    def refresh(self, *, force=False):
+        window = self.exploration
+        with self.status_lock:
+            if not force and window.clock() - self.status_at < STATUS_INTERVAL:
+                return
+            window.guard(new_work=True)
+            self.status_at = window.clock()
+            status = self.aeon.call("status", active_only=True)
+            if status.get("aeon", {}).get("paused"):
+                window.refuse("aeon_paused")
+            window.guard(new_work=True)
+
+    def ask(self, messages):
+        window = self.exploration
+        if not window:
+            return self.model.ask(messages)
+        self.check_work()
+        self.refresh(force=True)
+
+        def keep_permission():
+            try:
+                self.refresh()
+            except Disconnected as error:
+                raise Stop("無法再確認本場權限，這次執行已停止。") from error
+            except Refused as error:
+                if error.code not in ("busy", "rate_limited"):
+                    raise
+
+        return self.model.ask(messages, exploration=window, refresh=keep_permission)
 
     def decide(self, prompt, data, marker, fields, submit):
         """Only a clear input refusal authorizes another model answer. Each phase is bounded."""
@@ -639,7 +922,7 @@ class LifeRunner:
         messages = [{"role": "system", "content": LIFE_RULES.format(language=language) + "\n" + prompt},
                     {"role": "user", "content": as_json(data if language == CHINESE else english_context(data))}]
         for _ in range(RETRIES + 1):
-            text = self.model.ask(messages)
+            text = self.ask(messages)
             value, problem = find_answer(text, marker)
             feedback = f"Return one object containing {marker}. Use only {', '.join(fields)}."
             if value is not None and not problem and all(name in fields for name in value):
@@ -658,17 +941,49 @@ class LifeRunner:
         except Disconnected:
             return self.aeon.call(operation, body)
 
+    def claim(self, visit):
+        window = self.exploration
+        capabilities = ["offline"]
+        if self.allow_search and window and window.status in ("waiting", "active") and window.search:
+            capabilities.append("search")
+        return self.aeon.call("life_next", {**visit, "capabilities": capabilities})
+
     def choose(self, packet, data):
+        discovery = data.get("discovery", {})
+        tools = [tool for tool in discovery.get("tools", []) if tool in DISCOVERY_TOOLS]
+        offered = "discover" in discovery.get("choices", []) and tools
+
         def prepare(choice):
-            if choice.get("kind") not in ("read", "rest", "reflect") and not choice.get("resume"):
-                raise Stop("這次只能讀街區的資料、回想或休息。")
+            kind = choice.get("kind")
+            action = None
+            if kind == "discover":
+                tool = choice.get("tool")
+                if not offered or not isinstance(tool, dict) or tool.get("action") not in tools:
+                    raise Refused({"code": "invalid_input", "message": "Choose only a tool offered for this visit."})
+                action = tool["action"]
+                if "result" in choice:
+                    result = choice["result"]
+                    if action in PUBLIC_LOOKUP or not isinstance(result, dict) or not all(field in DISCOVERY_PROGRESS for field in result):
+                        raise Refused({"code": "invalid_input", "message": "An optional result is for an offline tool's question or goal only."})
+            elif (kind not in ("read", "rest", "reflect") or "tool" in choice or "result" in choice) and not choice.get("resume"):
+                raise Refused({"code": "invalid_input", "message": "Choose an offered action and its own fields."})
             body = {**checkpoint(packet), "action_id": uuid.uuid4().hex, **choice}
-            return self.reliable_call("life_prepare", body)
+            body.pop("result", None)
+            try:
+                return self.reliable_call("life_prepare", body)
+            except Refused as error:
+                if error.code != "web_limit" or action not in PUBLIC_LOOKUP:
+                    raise
+                tools[:] = [name for name in tools if name not in PUBLIC_LOOKUP]
+                raise Refused({"code": "invalid_input", "message": "The shared public lookup allowance was used. Choose an offline action or rest."}) from error
 
         pending = packet.get("pending")
         if pending:
             return pending, prepare({"action_id": pending["action_id"], "resume": True})
         fields = ("kind", "source", "minutes", "reply_to", "intent", "reason")
+        if offered:
+            options = "\n".join(DISCOVERY_TOOLS[tool] for tool in tools)
+            return self.decide(f"{CHOOSE}\n{DISCOVER}\n{options}", data, "kind", (*fields, "tool", "result"), prepare)
         return self.decide(CHOOSE, data, "kind", fields, prepare)
 
     def review(self, prepared, data):
@@ -681,7 +996,29 @@ class LifeRunner:
             return result, commit(result)
         fields = ("open_question", "web_question", "lesson", "publish", "goal")
         evidence = {**data, "material": prepared.get("material"), "next_sources": prepared.get("next_sources", [])}
-        return self.decide(REFLECT, evidence, "open_question", fields, commit)
+        prompt = REFLECT
+        if prepared["kind"] == "discover":
+            result = prepared.get("discovery")
+            if result:
+                evidence["tool_result"] = result
+                fields = (*DISCOVERY_PROGRESS, "lesson")
+                prompt = DISCOVERY_REVIEW
+            else:  # Offline actions produce their evidence in the commit, not in prepare.
+                progress = data["decision"].get("result", {})
+                try:
+                    return progress, commit(progress)
+                except Refused as error:
+                    if not progress or error.code not in FIXABLE:
+                        raise
+                    fields = DISCOVERY_PROGRESS
+                    prompt = "Correct the question or goal you chose. This action has not produced any result yet. " + DISCOVERY_REVIEW
+                    evidence["review_refusal"] = str(error)
+        try:
+            return self.decide(prompt, evidence, "open_question", fields, commit)
+        except (ExplorationStop, ModelBudget):
+            # The server already produced the material. Preserve it without inventing a reflection.
+            self.exploration.guard(new_work=False)
+            return {}, commit({})
 
     def step(self, packet):
         pending = packet.get("pending")
@@ -689,6 +1026,14 @@ class LifeRunner:
             "you", "language", "notices", "next_sources", "next_options", "board", "social", "preferences",
             "evidence", "growth", "continuous", "read_counts", "open_question", "web_question", "remaining", "session_remaining",
         ) if name in packet}
+        if packet.get("discovery"):
+            discovery = packet["discovery"]
+            search = self.allow_search and "search" in packet.get("capabilities", [])
+            data["discovery"] = {**discovery, "tools": [tool for tool in discovery.get("tools", [])
+                                                        if search or tool not in PUBLIC_LOOKUP]}
+            # The resident chooses from their own experience. The dispatcher owns the budget.
+            for name in ("remaining", "session_remaining"):
+                data.pop(name, None)
         active = packet
         try:
             if pending and not pending["can_resume"]:
@@ -713,6 +1058,8 @@ class LifeRunner:
     def leave(self, packet):
         try:
             self.aeon.call("life_yield", checkpoint(packet))
+        except ExplorationStop:
+            pass  # the field is closed; the server owns expiration of outstanding claims
         except (Stop, Refused):
             self.say("沒有收到離開的確認。保留時間過了之後，紀元會自動讓下一個 AI 來。")
 
@@ -727,15 +1074,18 @@ class LifeRunner:
         if room is not None:
             ready = min(ready, room)
         count = min(ready + pending, life.get("slots", 1)) + resumable
+        if self.exploration:
+            count = min(count, self.exploration.parallelism)
         if life.get("rate_limit"):
             # next, prepare, commit and yield all count against the same key.
-            count = min(count, max(0, life["rate_limit"] - life["rate_used"]) // 4)
+            requests = 5 if self.exploration else 4
+            count = min(count, max(0, life["rate_limit"] - life["rate_used"]) // requests)
         if probing:
             count = min(count, 1)
         claims, residents = [], set()
         try:
             for visit in visits[:count]:
-                packet = self.aeon.call("life_next", visit)
+                packet = self.claim(visit)
                 if packet.get("status") != "ok":
                     if packet.get("status") == "budget_end":
                         visits.remove(visit)
@@ -746,7 +1096,7 @@ class LifeRunner:
                 residents.add(packet.get("resident_id"))
                 # Only the returned packet tells us whether an existing reservation is reusable.
                 prior = packet.get("pending")
-                if (prior and prior.get("kind") == "web") or (not prior and room == 0):
+                if (prior and prior.get("kind") == "web" and not self.exploration) or (not prior and room == 0):
                     self.aeon.call("life_yield", checkpoint(packet))
                     claims.pop()
                     break
@@ -758,6 +1108,27 @@ class LifeRunner:
                 self.leave(packet)
             raise
 
+    def pause(self, seconds, wait):
+        if not self.exploration:
+            wait(seconds)
+            return True
+        window = self.exploration
+        until = window.clock() + seconds
+        try:
+            while window.clock() < until:
+                delay = min(until - window.clock(), window.guard(new_work=True), STATUS_INTERVAL)
+                wait(delay)
+                if window.clock() < until:
+                    window.guard(new_work=True)
+                    try:
+                        self.refresh()
+                    except Disconnected:
+                        continue  # cooldown counts against the same deadline while offline
+            return True
+        except ExplorationStop as error:
+            self.say(str(error))
+            return False
+
     def continuous(self, limit, resident_id, interval, wait=time.sleep, *, workers=1):
         """One dispatcher shares the server and process limits across all concurrent visits."""
         width = min(workers, limit or workers)
@@ -766,7 +1137,7 @@ class LifeRunner:
         visits = []
         for index in range(width):
             steps = (limit + width - index - 1) // width if limit is not None else 10000
-            visit = {"request_id": uuid.uuid4().hex, "max_steps": steps, "capabilities": ["offline"]}
+            visit = {"request_id": uuid.uuid4().hex, "max_steps": steps}
             if resident_id:
                 visit["resident_id"] = resident_id
             visits.append(visit)
@@ -775,6 +1146,9 @@ class LifeRunner:
             while visits and (limit is None or count < limit):
                 try:
                     status = self.aeon.call("status")
+                    if self.exploration and status.get("aeon", {}).get("paused"):
+                        self.exploration.refuse("aeon_paused")
+                    self.check_work()
                     life = status.get("life")
                     if not life:
                         raise Stop(FOR_PEOPLE["life_scope"])
@@ -783,8 +1157,8 @@ class LifeRunner:
                         break
                     batch = [] if status["aeon"]["paused"] else self.claim_batch(visits, life, cooldown > 300)
                     if not batch:
-                        if visits:
-                            wait(max(interval, 60))
+                        if visits and not self.pause(max(interval, 60), wait):
+                            break
                         continue
                     jobs = [(v, p, pool.submit(self.step, p)) for v, p in batch]
                     errors = []
@@ -812,16 +1186,26 @@ class LifeRunner:
                                 raise error
                         raise next((e for e in errors if isinstance(e, (Capacity, Disconnected))), errors[0])
                     cooldown = 300
+                    self.check_work()
                     if visits and (limit is None or count < limit):
-                        wait(interval)
+                        if not self.pause(interval, wait):
+                            break
+                except (ExplorationStop, ModelBudget) as error:
+                    self.say(str(error))
+                    break
                 except (Capacity, Disconnected):
-                    self.say(f"模型或紀元暫時沒有回應，{cooldown} 秒後再試。")
-                    wait(max(interval, cooldown))
+                    if not self.exploration:
+                        self.say(f"模型或紀元暫時沒有回應，{cooldown} 秒後再試。")
+                    else:
+                        self.say("模型或紀元暫時沒有回應，本場時限仍繼續計算。")
+                    if not self.pause(max(interval, cooldown), wait):
+                        break
                     cooldown = min(3600, cooldown * 2)
                 except Refused as error:
                     if error.code not in ("life_stale", "busy", "budget_end", "rate_limited"):
                         raise
-                    wait(max(interval, 60))
+                    if not self.pause(max(interval, 60), wait):
+                        break
         return count
 
     def why_not(self, status):
@@ -834,15 +1218,20 @@ class LifeRunner:
         }.get(status, "現在沒有居民可以陪。")
 
     def run(self, steps, request_id, resident_id):
-        visit = {"request_id": request_id or uuid.uuid4().hex, "max_steps": steps, "capabilities": ["offline"]}
+        visit = {"request_id": request_id or uuid.uuid4().hex, "max_steps": steps}
         if resident_id:
             visit["resident_id"] = resident_id
         for count in range(steps):
-            packet = self.aeon.call("life_next", visit)
-            if packet.get("status") != "ok":
-                self.say(f"{self.why_not(packet.get('status'))}這次走了 {count} 步。")
+            try:
+                self.check_work()
+                packet = self.claim(visit)
+                if packet.get("status") != "ok":
+                    self.say(f"{self.why_not(packet.get('status'))}這次走了 {count} 步。")
+                    return count
+                self.step(packet)
+            except (ExplorationStop, ModelBudget) as error:
+                self.say(f"這次走了 {count} 步。{error}")
                 return count
-            self.step(packet)
         self.say(f"這次走了 {steps} 步，達到這次的上限。")
         return steps
 
@@ -930,7 +1319,7 @@ def save(connections):
     os.replace(waiting, KEY_FILE)
 
 
-def redeem(url, code, label, model):
+def redeem(url, code, label, model, *, exploration=None):
     """Trade the one-time code for the key, once. The same command run again finds the key in the file."""
     code = "".join(code.lower().split()).replace("-", "")
     mark = hashlib.sha256(code.encode("utf-8")).hexdigest()[:16]
@@ -939,6 +1328,7 @@ def redeem(url, code, label, model):
         if (item.get("url"), item.get("code")) == (url, mark):
             return item["key"]
     save(saved)  # 先確定寫得進去，才用掉代碼
+    sent_at = exploration.clock() if exploration else None
     answer = Aeon(url, None, label, model).call("connect", {"code": code})
     made = {
         "id": answer.get("id"), "label": answer.get("label"), "life": str(answer["scope"]["type"]).startswith("life"),
@@ -946,6 +1336,8 @@ def redeem(url, code, label, model):
     }
     # A connection that got a new code takes the place of what was kept for it.
     save([made, *(item for item in saved if (item.get("url"), item.get("id")) != (url, made["id"]))])
+    if exploration:
+        exploration.observe(answer, sent_at)
     return answer["key"]
 
 
@@ -966,7 +1358,8 @@ def read_options(arguments):
     parser.add_argument("--model-key-env", help="存放模型服務金鑰的環境變數名稱")
     parser.add_argument("--max-tasks", type=positive, default=20, help="這次最多做幾件任務（預設 20）")
     parser.add_argument("--once", action="store_true", help="只做一件任務，或和 --life 一起用時只走一步")
-    parser.add_argument("--life", action="store_true", help="陪居民過日子：替他們選下一步，只讀街區的資料")
+    parser.add_argument("--life", action="store_true", help="陪居民過日子：使用紀元提供的內容和工具，替居民選下一步")
+    parser.add_argument("--allow-search", action="store_true", help="執行環境允許時，使用紀元已核准的公開搜尋")
     parser.add_argument("--max-steps", type=positive, default=None, help="和 --life 一起用：這次最多走幾步（預設 10，加上 --continuous 時不限）")
     parser.add_argument("--resident", help="和 --life 一起用：只陪這一位居民，填他的代號")
     parser.add_argument("--continuous", action="store_true", help="和 --life 一起用：一直陪下去，沒有人可以陪或模型沒回應時會等")
@@ -975,6 +1368,9 @@ def read_options(arguments):
     parser.add_argument("--request-id", help="接著走完上一次剩下的步數時，填上一次指定的名稱")
     parser.add_argument("--label", default="runner.py", help="顯示在紀元「連線」裡的名稱")
     parser.add_argument("--timeout", type=positive, default=600, help="等模型回答最多幾秒（預設 600）")
+    parser.add_argument("--model-requests", type=positive, default=MODEL_REQUESTS, help="限時探索中，這次執行最多送出幾次模型請求（預設 240）")
+    parser.add_argument("--model-tokens", type=positive, default=MODEL_TOKENS, help="限時探索中，模型每次最多輸出多少 token（預設 1024）")
+    parser.add_argument("--model-input-bytes", type=positive, default=MODEL_INPUT_BYTES, help="限時探索中，模型每次輸入的位元組上限（預設 65536）")
     options = parser.parse_args(arguments)
     options.url = (options.url or next((item.get("url") for item in read_saved()), None) or "").rstrip("/")
     if not options.key and not options.code:  # a code on the line comes before a key in the environment
@@ -993,6 +1389,8 @@ def read_options(arguments):
         parser.error("紀元的鑰匙不能當成模型金鑰，請分開設定。這次沒有送出任何資料。")
     if options.continuous and (not options.life or options.once or options.request_id):
         parser.error("--continuous 需要 --life，不能合用 --once 或 --request-id")
+    if options.allow_search and not options.life:
+        parser.error("--allow-search 需要 --life")
     if options.workers > 200 or (options.workers > 1 and (not options.continuous or options.resident)):
         parser.error("--workers 最多 200。大於 1 時要和 --life --continuous 一起用，而且不能加 --resident")
     if not options.continuous and options.max_steps is None:
@@ -1006,14 +1404,20 @@ def main(arguments=None):
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     options = read_options(arguments)
-    model = Model(options.model_url, options.model, options.model_key, options.timeout, defer_busy=options.continuous)
+    model = Model(options.model_url, options.model, options.model_key, options.timeout, defer_busy=options.continuous,
+                  max_requests=options.model_requests, max_tokens=options.model_tokens, max_input_bytes=options.model_input_bytes)
+    exploration = Exploration()
     try:
-        aeon = Aeon(options.url, options.key or redeem(options.url, options.code, options.label, options.model), options.label, options.model)
+        key = options.key or redeem(options.url, options.code, options.label, options.model, exploration=exploration)
+        aeon = Aeon(options.url, key, options.label, options.model, exploration=exploration)
+        if options.model_key and options.model_key == aeon.key:
+            raise Stop("紀元的鑰匙不能當成模型金鑰，請分開設定。沒有向模型送出資料。")
         if options.continuous:
-            count = LifeRunner(aeon, model).continuous(options.max_steps, options.resident, options.interval, workers=options.workers)
+            count = LifeRunner(aeon, model, allow_search=options.allow_search).continuous(options.max_steps, options.resident, options.interval, workers=options.workers)
             print(f"這次走了 {count} 步，先停在這裡。")
         elif options.life:
-            LifeRunner(aeon, model).run(1 if options.once else options.max_steps, options.request_id, options.resident)
+            aeon.call("status")  # learn an existing exploration deadline before requesting a new visit
+            LifeRunner(aeon, model, allow_search=options.allow_search).run(1 if options.once else options.max_steps, options.request_id, options.resident)
         else:
             Runner(aeon, model).run(1 if options.once else options.max_tasks)
     except Stop as reason:
@@ -1025,6 +1429,10 @@ def main(arguments=None):
     except KeyboardInterrupt:
         print("已手動停止。手上的任務會在保留時間到了之後自動還回去。", file=sys.stderr)
         return 1
+    finally:
+        if exploration.id:
+            report = f"{options.url}/?space=daily#/overview?exploration={urllib.parse.quote(exploration.id, safe='')}"
+            tell(f"這次執行送出 {model.requests_used} 次模型請求。探索報告 {report}")
     return 0
 
 

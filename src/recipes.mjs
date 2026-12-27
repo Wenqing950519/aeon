@@ -11,6 +11,7 @@
 // settings of a tool.
 import CLIENTS from '../kit/clients.json' with { type: 'json' };
 import GENERAL from '../kit/general.json' with { type: 'json' };
+import { explorationBrief } from '../public/js/exploration-brief.mjs';
 import { TELL, lifeBrief, taskBrief } from '../public/js/life-brief.mjs';
 
 const WORK = {
@@ -40,13 +41,15 @@ function costOf(scope, steps) {
 }
 
 // What to paste: brief(code) for a tool that has no access yet, brief() for one that has.
-function briefFor({ origin, local, scope, steps, visit }) {
+function briefFor({ origin, local, scope, steps, visit, session }) {
+  if (session) return (code) => explorationBrief(session, code, origin);
   if (!isLife(scope)) return (code) => taskBrief({ origin, code, local });
   return (code) => lifeBrief({ origin, code, local, resident: scope.resident_id, residents: scope.resident_ids, web: scope.type === 'life_web', steps, request: visit });
 }
 
 // The one line that runs a model for us, without the parts that name the model.
-function runnerLine({ origin, code, scope, steps }) {
+function runnerLine({ origin, code, scope, steps, session }) {
+  if (session) return `python runner.py --url ${origin} --code ${code} --life --continuous --workers ${session.parallelism}${session.search ? ' --allow-search' : ''}`;
   const life = isLife(scope) ? ` --life ${steps ? `--max-steps ${steps}` : '--continuous'}${scope.resident_id ? ` --resident ${scope.resident_id}` : ''}` : '';
   return `python runner.py --url ${origin} --code ${code}${life}`;
 }
@@ -54,13 +57,15 @@ function runnerLine({ origin, code, scope, steps }) {
 const SECRET = /\{(?:key|code|prompt|runner)\}/;
 
 // Without a key and a code this only describes the ways: a step whose text would hold one says `later` instead of `copy`.
-export function buildRecipes({ origin, key, code, scope, clients = CLIENTS, limit: steps, visit }) {
+export function buildRecipes({ origin, key, code, scope, clients = CLIENTS, limit: steps, visit, session }) {
   const { hostname: host } = new URL(origin);
   const local = LOOPBACK.test(host);
-  const brief = briefFor({ origin, local, scope, steps, visit });
+  const brief = briefFor({ origin, local, scope, steps, visit, session });
   const values = {
-    origin, host, key, code, work: WORK[scope.type], prompt: brief(code), again: brief(), runner: runnerLine({ origin, code, scope, steps }),
-    start: isLife(scope) ? brief() : `請用紀元的工具，把等著的任務一件一件做完，最後用白話告訴我：${TELL}`, cost: costOf(scope, steps),
+    origin, host, key, code, work: WORK[scope.type], prompt: brief(code), again: brief(), runner: runnerLine({ origin, code, scope, steps, session }),
+    start: isLife(scope) ? brief() : `請用紀元的工具，把等著的任務一件一件做完，最後用白話告訴我：${TELL}`, cost: session
+      ? `本場共用 ${steps} 步，重接不延長原期限。模型請求另計費，請確認執行環境的費用限制。`
+      : costOf(scope, steps),
   };
   const fill = (text) => text.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
   const stepOf = ({ text, copy, what }) => {

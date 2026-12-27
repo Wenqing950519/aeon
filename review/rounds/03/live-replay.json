@@ -1,0 +1,383 @@
+{
+  "started_at": "2026-12-27T20:05:50.097Z",
+  "method": "Local SQLite in memory, real AEON HTTP handler, deterministic external decision script, real anonymous Wikipedia HTTP requests. No model.",
+  "steps": [
+    {
+      "phase": "local-one/catalog",
+      "options": {
+        "tools": [
+          "index",
+          "note"
+        ],
+        "topics": [
+          "天文觀測與星圖",
+          "建築與公共空間",
+          "經濟與市集價格",
+          "動畫與時間",
+          "材料與修復",
+          "地圖與路線"
+        ],
+        "works": []
+      },
+      "selected": "index",
+      "status": "ok",
+      "elapsed_ms": 48
+    },
+    {
+      "phase": "network-two/search",
+      "options": {
+        "tools": [
+          "index",
+          "note",
+          "compute",
+          "search",
+          "open"
+        ],
+        "topics": [
+          "材料與修復",
+          "水文與週期",
+          "生態與土壤濕度",
+          "聲音與環境",
+          "建築與公共空間",
+          "文學與敘事視角"
+        ],
+        "works": []
+      },
+      "selected": "search",
+      "status": "ok",
+      "elapsed_ms": 697
+    },
+    {
+      "phase": "network-two/read",
+      "options": {
+        "tools": [
+          "index",
+          "note",
+          "compute",
+          "search",
+          "open"
+        ],
+        "topics": [
+          "歷史與檔案比對",
+          "設計與可讀性",
+          "建築與公共空間",
+          "經濟與市集價格",
+          "材料與修復",
+          "文學與敘事視角"
+        ],
+        "works": []
+      },
+      "selected": "open",
+      "status": "ok",
+      "elapsed_ms": 760
+    },
+    {
+      "phase": "network-two/snapshot",
+      "options": {
+        "tools": [
+          "index",
+          "note",
+          "compute",
+          "search",
+          "open"
+        ],
+        "topics": [
+          "生態與土壤濕度",
+          "聲音與環境",
+          "動畫與時間",
+          "歷史與檔案比對",
+          "公共資源與合作",
+          "經濟與市集價格"
+        ],
+        "works": []
+      },
+      "selected": "index",
+      "status": "ok",
+      "elapsed_ms": 25
+    },
+    {
+      "phase": "network-two/private-note",
+      "options": {
+        "tools": [
+          "index",
+          "note",
+          "compute",
+          "search",
+          "open"
+        ],
+        "topics": [
+          "程式與資料整理",
+          "聲音與環境",
+          "生態與土壤濕度",
+          "經濟與市集價格",
+          "材料與修復",
+          "動畫與時間"
+        ],
+        "works": []
+      },
+      "selected": "note",
+      "status": "ok",
+      "elapsed_ms": 19
+    },
+    {
+      "phase": "network-two/lengths",
+      "options": {
+        "tools": [
+          "index",
+          "note",
+          "compute",
+          "search",
+          "open"
+        ],
+        "topics": [
+          "程式與資料整理",
+          "文學與敘事視角",
+          "地圖與路線",
+          "水文與週期",
+          "設計與可讀性",
+          "公共資源與合作"
+        ],
+        "works": [
+          "潮汐資料的比較方法"
+        ]
+      },
+      "selected": "compute",
+      "status": "ok",
+      "elapsed_ms": 21
+    },
+    {
+      "phase": "offline-three/revisit",
+      "options": {
+        "tools": [
+          "index",
+          "note"
+        ],
+        "topics": [
+          "公共資源與合作",
+          "設計與可讀性",
+          "動畫與時間",
+          "經濟與市集價格",
+          "天文觀測與星圖",
+          "歷史與檔案比對"
+        ],
+        "works": [
+          "搜尋摘要長度",
+          "潮汐資料的比較方法"
+        ]
+      },
+      "selected": "index",
+      "status": "ok",
+      "elapsed_ms": 18
+    }
+  ],
+  "sessions": [
+    {
+      "executor": "local-one",
+      "usage": {
+        "index_queries": 1,
+        "fixed_page_requests": 0,
+        "searches": 0,
+        "page_requests": 0,
+        "pages_read": 0,
+        "cache_hits": 0,
+        "web_failures": 0,
+        "web_pending": 0,
+        "computations": 0,
+        "social_actions": 0
+      },
+      "participated": 1,
+      "model_usage": null,
+      "started_at": "2026-12-27T20:05:50.188Z",
+      "ended_at": "2026-12-27T20:05:50.259Z",
+      "capabilities": {
+        "offline": {
+          "allowed": true,
+          "connected": true,
+          "used": 1
+        },
+        "fixed": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        },
+        "search": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        },
+        "compute": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        },
+        "social": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        }
+      }
+    },
+    {
+      "executor": "network-two",
+      "usage": {
+        "index_queries": 1,
+        "fixed_page_requests": 0,
+        "searches": 1,
+        "page_requests": 1,
+        "pages_read": 1,
+        "cache_hits": 0,
+        "web_failures": 0,
+        "web_pending": 0,
+        "computations": 1,
+        "social_actions": 0
+      },
+      "participated": 1,
+      "model_usage": null,
+      "started_at": "2026-12-27T20:05:50.279Z",
+      "ended_at": "2026-12-27T20:05:51.845Z",
+      "capabilities": {
+        "offline": {
+          "allowed": true,
+          "connected": true,
+          "used": 2
+        },
+        "fixed": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        },
+        "search": {
+          "allowed": true,
+          "connected": true,
+          "used": 2
+        },
+        "compute": {
+          "allowed": true,
+          "connected": true,
+          "used": 1
+        },
+        "social": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        }
+      }
+    },
+    {
+      "executor": "offline-three",
+      "usage": {
+        "index_queries": 1,
+        "fixed_page_requests": 0,
+        "searches": 0,
+        "page_requests": 0,
+        "pages_read": 0,
+        "cache_hits": 0,
+        "web_failures": 0,
+        "web_pending": 0,
+        "computations": 0,
+        "social_actions": 0
+      },
+      "participated": 1,
+      "model_usage": null,
+      "started_at": "2026-12-27T20:05:51.860Z",
+      "ended_at": "2026-12-27T20:05:51.901Z",
+      "capabilities": {
+        "offline": {
+          "allowed": true,
+          "connected": true,
+          "used": 1
+        },
+        "fixed": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        },
+        "search": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        },
+        "compute": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        },
+        "social": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        }
+      }
+    }
+  ],
+  "requests": [
+    {
+      "operation": "search",
+      "started_at": "2026-12-27T20:05:50.306Z",
+      "status": 200,
+      "elapsed_ms": 661
+    },
+    {
+      "operation": "open",
+      "started_at": "2026-12-27T20:05:51.007Z",
+      "status": 200,
+      "elapsed_ms": 610
+    }
+  ],
+  "result_choices": [
+    {
+      "title": "Tide",
+      "url": "https://en.wikipedia.org/?curid=30718",
+      "date": "2026-12-23T19:22:25Z"
+    },
+    {
+      "title": "Earth tide",
+      "url": "https://en.wikipedia.org/?curid=7791685",
+      "date": "2026-10-28T18:33:13Z"
+    },
+    {
+      "title": "Theory of tides",
+      "url": "https://en.wikipedia.org/?curid=10610469",
+      "date": "2026-12-09T08:32:25Z"
+    },
+    {
+      "title": "Tide pool",
+      "url": "https://en.wikipedia.org/?curid=916571",
+      "date": "2026-10-12T04:49:23Z"
+    },
+    {
+      "title": "King tide",
+      "url": "https://en.wikipedia.org/?curid=13368497",
+      "date": "2026-12-26T15:20:24Z"
+    }
+  ],
+  "source": {
+    "url": "https://en.wikipedia.org/?curid=30718",
+    "title": "Tide",
+    "revision": "2026-12-23T19:22:25Z",
+    "received_at": "2026-12-27T20:05:51.757Z",
+    "characters": 4500,
+    "excerpt_limit": 4500
+  },
+  "compute": {
+    "input_summary_lengths": [
+      159,
+      155,
+      164,
+      159,
+      154
+    ],
+    "sum": 791
+  },
+  "fixed_page": {
+    "page": "https://en.wikipedia.org/wiki/Tide",
+    "fetched_at": "2026-12-27T20:05:52.255Z",
+    "status": 200,
+    "client_read_title": true,
+    "server_evidence": "client-reported only",
+    "search_denied": true,
+    "unlisted_page_denied": true
+  },
+  "outcome": "passed",
+  "wall_ms": 2176
+}

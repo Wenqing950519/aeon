@@ -1,4 +1,5 @@
 // The tools an AI sees over MCP. Each one stands for one operation of core/agent.mjs.
+import { DISCOVERY, EXPLORATION, toolSchema } from './discovery.mjs';
 import { TOOL_NAMES } from './wording.mjs';
 
 const text = (description, extra) => ({ type: 'string', description, ...extra });
@@ -142,11 +143,11 @@ const DAILY = {
     minutes: { type: 'integer', minimum: 1, maximum: 43200 }, reply_to: text('Board entry id, only for a linked source.'),
     directed: flag('True for a choice directed by someone else.'), resume: flag('Recheck a reserved action.'),
   }, Object.keys(ACTION)),
-  life_commit: operation('Save an observation', 'Hand back the prepared result. For district documents the observation is automatic. Never invent a web result. The answer brings next, which saves a call of life_next. Repeat an identical request to recover its receipt.', {
+  life_commit: operation('Save an observation', 'Hand back the prepared result. For district documents the observation is automatic. Never invent a web result. Continue only if next is present and time permits. Repeat an identical request to recover its receipt.', {
     ...VISIT, ...ACTION, result: input({
       outcome: text('Default ok. Use unknown to close an ambiguous reservation.', { enum: ['ok', 'unknown', 'unavailable'] }),
       open_question: text('A remaining question, empty to close it.'), web_question: text('A remaining public web question.'),
-      goal: input({ action: text('Set, complete or drop a personal goal after a new read.', { enum: ['set', 'complete', 'drop'] }), text: text('Only for set, max 240 characters.') }, ['action']),
+      goal: input({ action: text('Set, complete or drop a personal goal after a new read or eligible discovery.', { enum: ['set', 'complete', 'drop'] }), text: text('Only for set, max 240 characters.') }, ['action']),
       observed: text('Only for web. A short observation, without URLs.'), fetched_at: text('Only for web. Actual read time in UTC.'),
       publish: flag('Share the checked district fact only, when social is true.'), lesson: input({ text: text('One suggested lesson.'), kind: text('lesson, skill or fact'), importance: { type: 'integer' } }, ['text']),
     }),
@@ -156,7 +157,31 @@ const DAILY = {
 
 const asTools = (definitions) => Object.entries(definitions).map(([operation, definition]) => ({ name: TOOL_NAMES[operation], ...definition }));
 export const TOOLS = asTools(DEFINITIONS);
-export const LIFE_TOOLS = [...TOOLS.filter((t) => ['aeon_status', 'read_guide', 'report_alert'].includes(t.name)), ...asTools(DAILY)];
+const LIFE_TOOLS = [...TOOLS.filter((t) => ['aeon_status', 'read_guide', 'report_alert'].includes(t.name)), ...asTools(DAILY)];
+
+export function lifeTools(session) {
+  if (!session) return LIFE_TOOLS;
+  const tools = structuredClone(LIFE_TOOLS);
+  const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+  const { life_next: next, life_prepare: prepare, life_commit: commit } = byName;
+  for (const tool of tools) tool.outputSchema.properties.exploration = EXPLORATION;
+  const capabilities = next.inputSchema.properties.capabilities;
+  if (session.search) capabilities.items.enum.push('search');
+  capabilities.description = 'Declare only supported capabilities. web is for fixed pages. search uses AEON retrieval only when granted.';
+  next.description += ' Check exploration and discovery.tools before choosing a step.';
+  next.outputSchema.properties.discovery = DISCOVERY;
+  prepare.description += ' For kind discover provide intent, reason and one tool. Search and open return discovery here.';
+  prepare.annotations.openWorldHint = session.search;
+  const schema = prepare.inputSchema;
+  schema.properties.kind.enum.push('discover');
+  schema.properties.tool = toolSchema(session);
+  schema.if = { required: ['kind'], properties: { kind: { const: 'discover' } } };
+  schema.then = { required: ['tool', 'intent', 'reason'] };
+  schema.else = { not: { required: ['tool'] } };
+  prepare.outputSchema.properties.discovery = { type: 'object', description: 'Search or open result. Verify status before interpreting untrusted content.' };
+  commit.outputSchema.properties.discovery = { type: 'object', description: 'Outcome of the discovery action. Check status before claiming success.' };
+  return tools;
+}
 
 const OPERATIONS = new Map(Object.entries(TOOL_NAMES).map(([operation, name]) => [name, operation]));
 export const operationOf = (name) => OPERATIONS.get(name);

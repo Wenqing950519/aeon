@@ -3,6 +3,7 @@
 import { button, copyField, errorState, facts, loading, notice } from '../components.mjs';
 import { textField } from '../forms.mjs';
 import { runAction, toast } from '../overlay.mjs';
+import { spaceId } from '../space.mjs';
 import { fill, formatDate, h } from '../ui.mjs';
 
 const TEXT = {
@@ -182,7 +183,7 @@ export function chatVisit(ctx, { id, name }, frame) {
   // Whoever closes the browser instead of the page leaves the place to others too.
   const leaving = () => {
     if (!HELD.includes(shown.stage)) return;
-    fetch(`/api${path}/leave`, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-aeon': '1' }, body: '{}' });
+    fetch(`/api${path}/leave`, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-aeon': '1', 'x-aeon-space': spaceId }, body: '{}' });
   };
   addEventListener('pagehide', leaving);
   frame.lock();

@@ -34,7 +34,7 @@ Choose one template and its config fields only. For rounds, optional mode is "ma
 - For "harbor", residents share a market. Set config.supply to 0–64 units per round.
 - For "freeform", a host judges each round. Supply config.setting (1–4000 characters) covering the scene, constraints and how to judge outcomes.
 - For "procurement", residents shop individually with no rounds. Use config.goal (up to 1000), config.budget (0–100000 points), config.price_uplift (0–10000) and config.max_steps (2–60). Use integers for all numeric fields.
-Each task is a separate assignment available immediately after confirmation. Supply title (1–120), brief (1–8000) and optional deliverable (up to 1000). Only set resident if I supply a unique active name in 紀元一. Omit it for unassigned work. Never invent identities or assume access to world results.
+Each task is a separate assignment available immediately after confirmation. Supply title (1–120), brief (1–8000) and optional deliverable (up to 1000). Only set resident if I supply a unique active name in the main roster of the current space. Omit it for unassigned work. Never invent identities or assume access to world results.
 Adapt this example to my request.
 ${JSON.stringify(designExample(directory))}`;
 }

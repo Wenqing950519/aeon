@@ -20,6 +20,7 @@ const FIELD_NAMES = {
   purpose: '目的', guidelines: '守則', mode: '進行方式', max_rounds: '回合上限', residents: '居民', config: '範本設定', freeze_memory: '凍結記憶', start: '立即開始', force: '強制結算',
   supply: '每回合供貨量', goal: '目標', intent: '想做什麼', source: '選的資料', post: '留言', minutes: '休息多久', open_question: '留下的問題', budget: '預算上限', price_uplift: '每件商品加價', max_steps: '最多幾步', setting: '情境設定', roles: '居民扮演的角色',
   title: '標題', brief: '任務說明', deliverable: '要交回什麼', ai_label: 'AI 名稱', summary: '摘要', content: '報告內容', memory_items: '整理後的記憶', report: '報告',
+  do: '想做的事', say: '想說的話', public: '大家看到的事', lesson: '心得',
   label: '名稱', client_hint: '用在哪裡', scope: '可以做什麼', days: '有效天數', reason: '原因', tables: '備份內容', replace: '取代現有資料',
   name_en: '英文名稱', default_guidelines: '新世界的守則', lease_minutes: 'AI 領了任務，最多等幾分鐘', key_days: '新的連線能用幾天', memory_limit: '每位居民最多記幾條', auto_pause_minutes: '嚴重警示沒人處理，幾分鐘後全部暫停', pause_on_critical: '先暫停發生問題的世界',
 };
@@ -42,11 +43,18 @@ const OTHER_TEXT = {
 };
 
 const CATALOGUE = {
+  exploration_ended: { status: 409, zh: '本次探索已結束。可打開探索紀錄查看進度，或重新授權接續。', en: 'This exploration has ended. No more work is authorized.', fix: 'Stop now. Do not start another model call or retry.' },
+  exploration_wrapping: { status: 409, zh: '本次探索正在收尾，只能交回已經取得的結果。', en: 'This exploration is winding down.', fix: 'Start no new work. Save existing results and release the resident before the deadline.' },
+  search_unavailable: { status: 503, zh: '目前無法讀取公開資料，已保留待查問題。', en: 'The public source is unavailable.', fix: 'Use the local index or leave the question for later.' },
+  web_limit: { status: 409, zh: '這次可查詢的次數已用完，請回到街區繼續或休息。', en: 'No web queries remain for this exploration.', fix: 'Use offline choices only. Do not start a query.' },
+  space_unavailable: { status: 409, zh: '紀元已封存、找不到，或頁面還停在改版前。請重新整理並選擇紀元。', en: 'This space is unavailable.', fix: TELL },
+  daily_only: { status: 422, zh: '只有紀元一能讓居民過日子。請切回紀元一，或在這裡交辦研究任務。', en: 'Daily activity belongs to the daily space.', fix: TELL },
+  research_only: { status: 422, zh: '請先切換到研究紀元，再加入空白居民或日常居民的副本。', en: 'Choose a research space first.', fix: TELL },
   // Input and lookup
   invalid_input: { status: 422, zh: (d) => `「${nameOf(d.field)}」${d.zh}`, en: (d) => `Field "${d.field}" ${d.en}.`, fix: 'Correct that field and send the request again.' },
   invalid_json: { status: 400, zh: '送出的內容格式不對，請重新整理頁面再試一次。', en: 'The body is not a valid JSON object.', fix: 'Send one JSON object with Content-Type: application/json.' },
   not_utf8: { status: 400, zh: '送出的文字編碼不對，中文會變成亂碼，所以沒有收下。請存成 UTF-8 的檔案再送一次。', en: 'The body is not UTF-8, so its characters cannot be read.', fix: SEND_FILE },
-  garbled_text: { status: 422, zh: (d) => `「${nameOf(d.field)}」只剩下問號，可能是文字在送出的時候壞掉了，所以沒有收下。請改成正常的文字再送一次。`, en: (d) => `Field "${d.field}" arrived as question marks: its characters were lost before they reached AEON.`, fix: SEND_FILE },
+  garbled_text: { status: 422, zh: (d) => `「${nameOf(d.field)}」看起來含有送出時壞掉的文字。已經壞掉的字無法還原，請把原文存成 UTF-8 檔案再送，或從原文重新複製貼上。`, en: (d) => `Field "${d.field}" looks damaged in transit. Recover the source text before resending.`, fix: SEND_FILE },
   too_large: { status: 413, zh: '送出的內容太大。', en: 'The body is too large.', fix: 'Shorten the text and send it again.' },
   not_found: { status: 404, zh: (d) => `找不到這個${d.zh}。`, en: (d) => `No such ${d.en}.`, fix: `Check the id. ${NEXT}` },
   unknown_route: { status: 404, zh: '沒有這個網址。', en: 'No such endpoint.', fix: 'GET /agent/v1/guide lists every endpoint.' },

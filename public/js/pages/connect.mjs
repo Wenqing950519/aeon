@@ -1,9 +1,9 @@
 // 連線: every AI that may come in, and the ways to plug one in.
-import { button, choice, emptyState, mark, notice, pageFrame, panel, table } from '../components.mjs';
+import { button, choice, emptyState, notice, pageFrame, panel, table } from '../components.mjs';
 import { runAction } from '../overlay.mjs';
+import { isResearch } from '../space.mjs';
 import { fill, h, timeAgo } from '../ui.mjs';
-import { CONNECTION_STATE } from '../words.mjs';
-import { describeScope, lastSeen, openConnection } from './connect-detail.mjs';
+import { connectionState, describeScope, lastSeen, openConnection } from './connect-detail.mjs';
 import { openInvite } from './connect-invite.mjs';
 import { waysPanel } from './connect-recipes.mjs';
 import { isOver } from './connect-words.mjs';
@@ -26,7 +26,7 @@ let shown = 'open';
 
 async function load({ api, signal }) {
   const [{ keys }, { recipes }] = await Promise.all([api.get('/keys', { signal }), api.get('/recipes', { signal })]);
-  const nobody = !keys.length && (await api.get('/overview', { signal })).counts.residents === 0;
+  const nobody = !isResearch && !keys.length && (await api.get('/overview', { signal })).counts.residents === 0;
   return { connections: keys, recipes, nobody };
 }
 
@@ -37,14 +37,14 @@ const workOf = ({ tasks_done: tasks, steps_used: used, step_limit: limit }) => (
 const COLUMNS = [
   { label: TEXT.name, cell: ({ label, client_hint: hint }) => twoLines(label, hint, 'strong') },
   { label: TEXT.scope, cell: ({ scope }) => describeScope(scope) },
-  { label: TEXT.status, cell: ({ status }) => mark(CONNECTION_STATE[status]) },
+  { label: TEXT.status, cell: connectionState },
   { label: TEXT.seen, cell: ({ last_seen: at }) => lastSeen(at) },
   { label: TEXT.tool, cell: ({ last_client: client, last_model: model }) => (client || model) && twoLines(client ?? model, client && model) },
   { label: TEXT.work, cell: workOf },
 ];
 const LAST = {
   open: { label: TEXT.expires, cell: ({ expires_at: at }) => timeAgo(at) },
-  over: { label: TEXT.ended, cell: ({ status, revoked_at: revoked, expires_at: at }) => status !== 'spent' && timeAgo(revoked ?? at) },
+  over: { label: TEXT.ended, cell: ({ status, revoked_at: revoked, expires_at: at }) => ['expired', 'revoked'].includes(status) && timeAgo(revoked ?? at) },
 };
 
 // Somebody has to live here before an AI is of any use, so an empty AEON sends the admin there first.
@@ -53,7 +53,7 @@ const waysToStart = (invite, nobody) => h('div.stack', null,
   h('div.connect-start', null,
     h('section', null, h('h2', null, TEXT.start.connect[0]), h('p.soft', null, TEXT.start.connect[1]), button(TEXT.add, { icon: 'connect', variant: nobody ? undefined : 'primary', onclick: invite })),
     h('section', null, h('h2', null, TEXT.start.paste[0]), h('p.soft', null, TEXT.start.paste[1]),
-      h('div.row', null, button(TEXT.residents, { href: '#/residents' }), button(TEXT.tasks, { href: '#/tasks' })))));
+      h('div.row', null, !isResearch && button(TEXT.residents, { href: '#/residents' }), button(TEXT.tasks, { href: '#/tasks' })))));
 
 function listPanel(ctx, connections, redraw) {
   const groups = { open: connections.filter((key) => !isOver(key)), over: connections.filter(isOver) };

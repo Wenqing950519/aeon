@@ -2,9 +2,12 @@
 // It shows what is already written down. Looking in never starts or renews a visit of an AI.
 import { pageFrame } from '../components.mjs';
 import { icon } from '../icons.mjs';
+import { isResearch } from '../space.mjs';
 import { h } from '../ui.mjs';
-import { cover } from './home-cover.mjs';
+import { explorationActions } from './exploration.mjs';
+import { cover, firstGroup } from './home-cover.mjs';
 import { newsPanel, residentsPanel } from './home-news.mjs';
+import { researchHome } from './home-research.mjs';
 import { waiting } from './home-waiting.mjs';
 import { startExploration } from './life-start.mjs';
 
@@ -33,15 +36,15 @@ const wishes = (ctx, { residents: { total }, paused }) => h('section', { 'aria-l
 
 async function load(ctx) {
   const [home, overview] = await Promise.all([ctx.api.get('/home'), ctx.readOverview()]);
-  return { ...home, has_demo: overview.has_demo };
+  return { ...home, has_demo: overview.has_demo, counts: overview.counts };
 }
 
 function draw(ctx, data, state) {
   const list = waiting(ctx, data, state);
   const hasNews = data.residents.total > 0 || data.recent.length > 0;
   const page = pageFrame({
-    title: TEXT.title,
-    body: h('div.home', null,
+    title: TEXT.title, actions: explorationActions(ctx, data.residents.total > 0 && !firstGroup(data)),
+    body: isResearch ? researchHome(data, list) : h('div.home', null,
       h('p.home-what.soft', null, TEXT.what),
       h(`div.home-top${list ? '.has-waiting' : ''}`, null, cover(ctx, data), list),
       wishes(ctx, data),

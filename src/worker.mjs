@@ -8,6 +8,8 @@ import KIT_README from '../kit/README.md';
 import KIT_AEON from '../kit/aeon.py';
 import KIT_RUNNER from '../kit/runner.py';
 import { createAeon } from './core/aeon.mjs';
+import { settleExplorations } from './core/exploration.mjs';
+import { dailySpace } from './core/spaces.mjs';
 import { createHandler } from './http/handler.mjs';
 import { plain, withPublicHeaders } from './http/respond.mjs';
 import { openD1Store } from './store/d1.mjs';
@@ -31,6 +33,10 @@ const buildHandler = (env) => createHandler({
 let handle;
 
 export default {
+  async scheduled(_controller, env) {
+    const root = createAeon({ store: openD1Store(env.DB) });
+    await settleExplorations(await dailySpace(root));
+  },
   async fetch(request, env) {
     try {
       handle ??= buildHandler(env);

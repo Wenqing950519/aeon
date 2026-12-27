@@ -7,6 +7,7 @@
 ## 共通規則
 
 - 兩套介面都用 JSON，欄位名稱用 snake_case。時間是 UTC 的 ISO 8601 字串。
+- 用 `X-Aeon-Space` 指定紀元的 id。日常為 `daily`。搬移過舊資料的站台寫入時必須指定紀元，避免舊頁面送錯地方。登入、密碼及紀元管理共用，其他資料、連線、暫停、備份和還原都只在所選紀元生效。AI 的鑰匙或一次性代碼決定它所能服務的紀元。
 - 管理員 API 在 `/api/`。除了 GET 以外，都要帶同源的 `Origin` 和標頭 `X-Aeon: 1`；帶 `Authorization` 的請求一律拒絕。沒有內文時可以不送。
 - 在自己的電腦上使用不需要登入。放在公開網址時，管理員 API 都要先登入，沒登入會回 401 和 `sign_in_needed`，登入之後有人登出或換了密碼則是 `signed_out`；只有 `GET /api/admin/session`、`POST /api/admin/setup`、`POST /api/admin/login` 例外。登入狀態放在瀏覽器的 `__Host-aeon_admin` cookie，有效 7 天（在自己的電腦上用 http 試登入時，名稱是 `aeon_admin`）。
 - 公開網址只接受 https。用 http 打開頁面會轉到 https；用 http 呼叫 `/api/`、`/agent/`、`/mcp`、`/kit/` 會回 403 和 `https_needed`，不會轉址。
@@ -68,6 +69,692 @@
 紀元的活動紀錄（`GET /api/aeon/events`）：`resident_created`、`resident_changed`、`resident_retired`、`memory_edit`（採用整理好的記憶時另有 `task_id`）、`memory_restore`、`memory_reset`、`memory_declined`（不採用整理好的記憶）、`lesson_proposed`、`lesson_approved`、`lesson_rejected`、`assignment_created`、`assignment_reported`、`assignment_cancelled`、`key_created`、`key_connected`（用一次性代碼接上）、`key_renewed`（重新拿代碼）、`key_revoked`、`settings_changed`、`rules_changed`、`aeon_paused`、`aeon_resumed`、`demo_seeded`、`demo_cleared`、`backup_imported`、`copy_restored`（放回自動存的備份，另有 `made_at` 和 `keys_closed`），放在公開網址時另有 `admin_set_up` 第一次設定、`admin_signed_in` 登入、`admin_signed_out` 登出、`admin_password_changed` 換密碼（data 只有 `address`，來源位址的前兩段）和 `admin_tries_blocked` 錯誤次數用完（另有 `everyone`，true 表示所有來源都先擋下），以及沒有對應世界的 `lease_expired`、`alert_raised`、`alert_acked`。
 
 ## 管理員 API
+
+### GET /api/explorations
+
+紀元一最近五十場限時活動。時間一律以伺服器為準，過期時補結算。
+
+回應：
+
+```json
+{
+  "sessions": [
+    {
+      "id": "timed_gi5ap43ogp",
+      "funded": 9,
+      "resident_ids": [
+        "res_g6bll3c3uw"
+      ],
+      "minutes": 240,
+      "wrap_minutes": 10,
+      "step_limit": 4,
+      "steps_used": 0,
+      "parallelism": 1,
+      "fixed": false,
+      "search": true,
+      "social": false,
+      "compute": true,
+      "grant": 4,
+      "grant_used": 0,
+      "web_limit": 2,
+      "web_used": 0,
+      "created_at": "2026-12-26T08:00:00.000Z",
+      "expires_at": "2027-01-25T08:00:00.000Z",
+      "code_until": "2026-12-29T08:00:00.000Z",
+      "started_at": null,
+      "wrap_at": null,
+      "ends_at": null,
+      "ended_at": null,
+      "settled_at": null,
+      "reason": null,
+      "last_seen": null,
+      "capabilities": {
+        "offline": {
+          "allowed": true,
+          "connected": false,
+          "used": 0
+        },
+        "fixed": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        },
+        "search": {
+          "allowed": true,
+          "connected": false,
+          "used": 0
+        },
+        "compute": {
+          "allowed": true,
+          "connected": false,
+          "used": 0
+        },
+        "social": {
+          "allowed": false,
+          "connected": false,
+          "used": 0
+        }
+      },
+      "status": "waiting",
+      "paused": false,
+      "participant_count": 0,
+      "server_now": "2026-12-26T08:00:00.000Z",
+      "remaining_seconds": 14400
+    }
+  ]
+}
+```
+
+### POST /api/explorations
+
+選居民、分鐘數、總步數、平行人數、每人單次加給的步數及網路次數。`search`、`social`、`compute` 均預設關閉。開放公開搜尋時 `web_limit` 必須大於零，與指定頁、開啟正文共用。首次成功領取才計時。代碼僅回傳一次。
+
+請求：
+
+```json
+{
+  "resident_ids": [
+    "res_g6bll3c3uw"
+  ],
+  "minutes": 240,
+  "grant": 4,
+  "step_limit": 4,
+  "parallelism": 1,
+  "web_limit": 2,
+  "search": true,
+  "social": false,
+  "compute": true
+}
+```
+
+回應：
+
+```json
+{
+  "session": {
+    "id": "timed_gi5ap43ogp",
+    "funded": 9,
+    "resident_ids": [
+      "res_g6bll3c3uw"
+    ],
+    "minutes": 240,
+    "wrap_minutes": 10,
+    "step_limit": 4,
+    "steps_used": 0,
+    "parallelism": 1,
+    "fixed": false,
+    "search": true,
+    "social": false,
+    "compute": true,
+    "grant": 4,
+    "grant_used": 0,
+    "web_limit": 2,
+    "web_used": 0,
+    "created_at": "2026-12-26T08:00:00.000Z",
+    "expires_at": "2027-01-25T08:00:00.000Z",
+    "code_until": "2026-12-29T08:00:00.000Z",
+    "started_at": null,
+    "wrap_at": null,
+    "ends_at": null,
+    "ended_at": null,
+    "settled_at": null,
+    "reason": null,
+    "last_seen": null,
+    "capabilities": {
+      "offline": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "fixed": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      },
+      "search": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "compute": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "social": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      }
+    },
+    "status": "waiting",
+    "paused": false,
+    "participant_count": 0,
+    "server_now": "2026-12-26T08:00:00.000Z",
+    "remaining_seconds": 14400
+  },
+  "code": "<已隱去>"
+}
+```
+
+### GET /api/explorations/:id
+
+本場狀態與管理員專用報告。已確認、待核對與未驗證分開呈現。
+
+回應：
+
+```json
+{
+  "session": {
+    "id": "timed_gi5ap43ogp",
+    "funded": 9,
+    "resident_ids": [
+      "res_g6bll3c3uw"
+    ],
+    "minutes": 240,
+    "wrap_minutes": 10,
+    "step_limit": 4,
+    "steps_used": 0,
+    "parallelism": 1,
+    "fixed": false,
+    "search": true,
+    "social": false,
+    "compute": true,
+    "grant": 4,
+    "grant_used": 0,
+    "web_limit": 2,
+    "web_used": 0,
+    "created_at": "2026-12-26T08:00:00.000Z",
+    "expires_at": "2027-01-25T08:00:00.000Z",
+    "code_until": "2026-12-29T08:00:00.000Z",
+    "started_at": null,
+    "wrap_at": null,
+    "ends_at": null,
+    "ended_at": "2026-12-26T08:00:00.000Z",
+    "settled_at": "2026-12-26T08:00:00.000Z",
+    "reason": "stopped",
+    "last_seen": null,
+    "capabilities": {
+      "offline": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "fixed": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      },
+      "search": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "compute": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "social": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      }
+    },
+    "status": "ended",
+    "paused": false,
+    "participant_count": 0,
+    "server_now": "2026-12-26T08:00:00.000Z",
+    "remaining_seconds": 0
+  },
+  "report": {
+    "confirmed": 0,
+    "pending": 0,
+    "failed": 0,
+    "unverified": 0,
+    "review": 0,
+    "claimed": 0,
+    "participated": 0,
+    "model_usage": null,
+    "omitted": 0,
+    "people": [
+      {
+        "id": "res_g6bll3c3uw",
+        "name": "小滿",
+        "state": "not_reached",
+        "initial_state": "unconfirmed",
+        "last_claim_at": null,
+        "wake_at": null,
+        "question": "",
+        "web_question": "",
+        "goal": "",
+        "actions": [],
+        "rechecks": [],
+        "rechecks_omitted": 0,
+        "revisits": [],
+        "omitted": 0,
+        "counts": {
+          "confirmed": 0,
+          "pending": 0,
+          "failed": 0,
+          "unverified": 0
+        }
+      }
+    ],
+    "usage": {
+      "index_queries": 0,
+      "fixed_page_requests": 0,
+      "searches": 0,
+      "page_requests": 0,
+      "pages_read": 0,
+      "cache_hits": 0,
+      "web_failures": 0,
+      "web_pending": 0,
+      "computations": 0,
+      "social_actions": 0
+    },
+    "capabilities": {
+      "offline": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "fixed": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      },
+      "search": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "compute": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "social": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      }
+    }
+  }
+}
+```
+
+### POST /api/explorations/:id/renew
+
+換接入代碼，原連線失效，共用原截止時間及額度。
+
+請求：
+
+```json
+{}
+```
+
+回應：
+
+```json
+{
+  "session": {
+    "id": "timed_gi5ap43ogp",
+    "funded": 9,
+    "resident_ids": [
+      "res_g6bll3c3uw"
+    ],
+    "minutes": 240,
+    "wrap_minutes": 10,
+    "step_limit": 4,
+    "steps_used": 0,
+    "parallelism": 1,
+    "fixed": false,
+    "search": true,
+    "social": false,
+    "compute": true,
+    "grant": 4,
+    "grant_used": 0,
+    "web_limit": 2,
+    "web_used": 0,
+    "created_at": "2026-12-26T08:00:00.000Z",
+    "expires_at": "2027-01-25T08:00:00.000Z",
+    "code_until": "2026-12-29T08:00:00.000Z",
+    "started_at": null,
+    "wrap_at": null,
+    "ends_at": null,
+    "ended_at": null,
+    "settled_at": null,
+    "reason": null,
+    "last_seen": null,
+    "capabilities": {
+      "offline": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "fixed": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      },
+      "search": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "compute": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "social": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      }
+    },
+    "status": "waiting",
+    "paused": false,
+    "participant_count": 0,
+    "server_now": "2026-12-26T08:00:00.000Z",
+    "remaining_seconds": 14400
+  },
+  "code": "<已隱去>"
+}
+```
+
+### POST /api/explorations/:id/wrap
+
+提前收尾，停止新增工作，僅收下已開始的結果。
+
+請求：
+
+```json
+{}
+```
+
+回應：
+
+```json
+{
+  "session": {
+    "id": "timed_gi5ap43ogp",
+    "funded": 9,
+    "resident_ids": [
+      "res_g6bll3c3uw"
+    ],
+    "minutes": 240,
+    "wrap_minutes": 10,
+    "step_limit": 4,
+    "steps_used": 0,
+    "parallelism": 1,
+    "fixed": false,
+    "search": true,
+    "social": false,
+    "compute": true,
+    "grant": 4,
+    "grant_used": 0,
+    "web_limit": 2,
+    "web_used": 0,
+    "created_at": "2026-12-26T08:00:00.000Z",
+    "expires_at": "2027-01-25T08:00:00.000Z",
+    "code_until": "2026-12-29T08:00:00.000Z",
+    "started_at": null,
+    "wrap_at": null,
+    "ends_at": null,
+    "ended_at": "2026-12-26T08:00:00.000Z",
+    "settled_at": "2026-12-26T08:00:00.000Z",
+    "reason": "stopped",
+    "last_seen": null,
+    "capabilities": {
+      "offline": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "fixed": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      },
+      "search": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "compute": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "social": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      }
+    },
+    "status": "ended",
+    "paused": false,
+    "participant_count": 0,
+    "server_now": "2026-12-26T08:00:00.000Z",
+    "remaining_seconds": 0
+  }
+}
+```
+
+### POST /api/explorations/:id/stop
+
+立即停止，依已保存的行動結算。
+
+請求：
+
+```json
+{}
+```
+
+回應：
+
+```json
+{
+  "session": {
+    "id": "timed_gi5ap43ogp",
+    "funded": 9,
+    "resident_ids": [
+      "res_g6bll3c3uw"
+    ],
+    "minutes": 240,
+    "wrap_minutes": 10,
+    "step_limit": 4,
+    "steps_used": 0,
+    "parallelism": 1,
+    "fixed": false,
+    "search": true,
+    "social": false,
+    "compute": true,
+    "grant": 4,
+    "grant_used": 0,
+    "web_limit": 2,
+    "web_used": 0,
+    "created_at": "2026-12-26T08:00:00.000Z",
+    "expires_at": "2027-01-25T08:00:00.000Z",
+    "code_until": "2026-12-29T08:00:00.000Z",
+    "started_at": null,
+    "wrap_at": null,
+    "ends_at": null,
+    "ended_at": "2026-12-26T08:00:00.000Z",
+    "settled_at": "2026-12-26T08:00:00.000Z",
+    "reason": "stopped",
+    "last_seen": null,
+    "capabilities": {
+      "offline": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "fixed": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      },
+      "search": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "compute": {
+        "allowed": true,
+        "connected": false,
+        "used": 0
+      },
+      "social": {
+        "allowed": false,
+        "connected": false,
+        "used": 0
+      }
+    },
+    "status": "ended",
+    "paused": false,
+    "participant_count": 0,
+    "server_now": "2026-12-26T08:00:00.000Z",
+    "remaining_seconds": 0
+  }
+}
+```
+
+### GET /api/spaces
+
+列出所有紀元及目前選擇。封存後必須先恢復才能操作。
+
+回應：
+
+```json
+{
+  "current": "daily",
+  "spaces": [
+    {
+      "id": "daily",
+      "name": "紀元一 · 日常生活",
+      "archived": false,
+      "created_at": null
+    },
+    "… 另有 1 項"
+  ]
+}
+```
+
+### POST /api/spaces
+
+用 name 建立獨立的研究紀元。名稱不重複，最多 40 個字。
+
+請求：
+
+```json
+{
+  "name": "購物研究"
+}
+```
+
+回應：
+
+```json
+{
+  "space": {
+    "id": "swaa2ctvxru",
+    "name": "購物研究",
+    "archived": false,
+    "created_at": "2026-12-26T08:00:00.000Z"
+  }
+}
+```
+
+### PATCH /api/spaces/:id
+
+用 name 更名，或以 archived 封存與恢復。紀元一固定保留。
+
+請求：
+
+```json
+{
+  "name": "電商研究"
+}
+```
+
+回應：
+
+```json
+{
+  "space": {
+    "id": "swaa2ctvxru",
+    "name": "電商研究",
+    "archived": false,
+    "created_at": "2026-12-26T08:00:00.000Z"
+  }
+}
+```
+
+### GET /api/space-people
+
+按居民列出空白、可控或日常副本三種來源。
+
+回應：
+
+```json
+{
+  "kinds": {
+    "res_blank_4jin5agmzx": "blank",
+    "res_blank_i653nqcskk": "blank"
+  }
+}
+```
+
+### GET /api/space-people/daily
+
+挑選要取副本的日常居民。只有管理員能從研究紀元讀取這份清單。
+
+回應：
+
+```json
+{
+  "residents": [
+    {
+      "id": "res_g6bll3c3uw",
+      "name": "小滿",
+      "color": "#3b82f6",
+      "status": "active"
+    },
+    "… 另有 2 項"
+  ]
+}
+```
+
+### POST /api/space-people
+
+在目前研究紀元加入 blank 空白居民（count）或 copy 日常副本（ids）。可控居民沿用新增和匯入居民。
+
+請求：
+
+```json
+{
+  "kind": "blank",
+  "count": 2
+}
+```
+
+回應：
+
+```json
+{
+  "added": 2,
+  "members": [
+    {
+      "id": "res_blank_4jin5agmzx",
+      "name": "空白 1"
+    },
+    "… 另有 1 項"
+  ]
+}
+```
 
 ### GET /api/admin/session
 
@@ -459,7 +1146,7 @@
 
 ### GET /api/eras
 
-列出紀元與在籍人數。加 `members=1` 會附每位成員的 id、名字與批次，足夠用來挑選。
+列出本紀元的名單與在籍人數。加 `members=1` 會附每位成員的 id、名字與批次，足夠用來挑選。
 
 回應：
 
@@ -509,7 +1196,7 @@
 
 ### GET /api/eras/:id
 
-一份名單的全部成員，含個性與核心。紀元一的 id 是 `living`，內容是在籍的居民。
+一份名單的全部成員，含個性與核心。本紀元主要名單的 id 是 `living`，內容是在籍的居民。
 
 回應：
 
@@ -544,7 +1231,7 @@
 
 ### POST /api/eras/:id/import
 
-提供 version 和可選的 batch。每批 1–200 位。blank 用 count，其他用 profiles。紀元一 living 可加字串清單 preferences 和 training 作為起始記憶。只追加，每次產生新身分。
+提供 version 和可選的 batch。每批 1–200 位。blank 用 count，其他用 profiles。主要名單 living 可加字串清單 preferences 和 training 作為起始記憶。只追加，每次產生新身分。
 
 請求：
 
@@ -6483,7 +7170,7 @@
 
 ### POST /agent/v1/life_next
 
-挑一位現在有空的居民。只有能陪居民活動的連線可以用。每一次來給新的 `request_id`，同一次沿用。`max_steps`（1–10000，預設 10）是這一次最多走幾步，首次設定後不重置。`growth` 提供興趣、目標與可見往來。可送 `resident_id` 或 `resident_ids` 縮小範圍，以及 `capabilities`。`read_counts` 只含本人曾成功讀過且眼下可見的街區材料次數。`evidence` 提供最近六步，街區閱讀可附 `title` 和最多兩條不同的舊問題 `earlier_question`，供 AI 選擇是否回頭查。要讀公開網頁，居民的活動設定、連線的權限和 AI 自己的能力三者都要允許。`busy` 等到 `until` 再確認。有 `pending` 時先核對，不要重做新決定。
+挑一位現在有空的居民。只有能陪居民活動的連線可以用。每一次來給新的 `request_id`，同一次沿用。`max_steps`（1–10000，預設 10）是這一次最多走幾步，首次設定後不重置。`growth` 提供興趣、目標與可見往來。可送 `resident_id` 或 `resident_ids` 縮小範圍，以及 `capabilities`。限時場次的 `exploration` 回傳共用時鐘與額度。`discovery.tools` 列出本次可用的工具。`offline`、`web`（指定頁）、`search`（中英文維基百科）依實際能力宣告。`read_counts` 只含本人曾成功讀過且眼下可見的街區材料次數。`evidence` 提供最近六步，街區閱讀可附 `title` 和最多兩條不同的舊問題 `earlier_question`，供 AI 選擇是否回頭查。要讀公開網頁，居民的活動設定、連線的權限和 AI 自己的能力三者都要允許。`busy` 等到 `until` 再確認。有 `pending` 時先核對，不要重做新決定。
 
 請求：
 
@@ -6579,7 +7266,7 @@
 
 ### POST /agent/v1/life_prepare
 
-帶回 `resident_id`、`run_id`、`generation`，用最新 `revision` 當 `base_revision`。選擇未用過的 `action_id`，`kind` 為 `read`、`web`、`reflect`、`rest`，附上 `intent` 和 `reason`（各 240 字）。閱讀需 `source`，回應留言可加 `reply_to`，人指定要送 `directed: true`。休息 `minutes` 預設 60。先扣 1 步再給資料。重新核對只帶身分、版本、原 `action_id` 和 `resume: true`。
+帶回 `resident_id`、`run_id`、`generation`，用最新 `revision` 當 `base_revision`。選擇未用過的 `action_id`，`kind` 為 `read`、`web`、`reflect`、`rest` 或限時場次的 `discover`，附上 `intent` 和 `reason`（各 240 字）。閱讀需 `source`，回應留言可加 `reply_to`，人指定要送 `directed: true`。休息 `minutes` 預設 60。先扣 1 步再給資料。`discover` 另附 `tool`，`action` 從本場可用清單選取。`search` 帶 `query`、`language`，只回摘要。另一次 `open` 只接受本人取得的 `result_id`。兩者的結果在 `discovery`，必須再交回。`index`、`note`、`compute`、合作工具的結果在交回後提供。未確定的外部請求不會自動重發。重新核對只帶身分、版本、原 `action_id` 和 `resume: true`。
 
 請求：
 

@@ -157,10 +157,14 @@ def connect(options):
         **before, "id": answer.get("id"), "label": answer.get("label"), "life": str(answer["scope"]["type"]).startswith("life"),
         "url": options.url, "key": answer.pop("key"), "code": mark, **names,
     }
+    if answer.get("exploration"):
+        made["exploration_id"] = answer["exploration"]["id"]
     save([made, *(item for item in saved if item is not before)])
     first = "life_next" if made["life"] else "next"
     now = f"Now unset AEON_KEY, because it comes before this one. Then run {first}." if options.key else f"Now run {first}."
     answer["next_steps"] = f"Connected. The key is in the folder .aeon next to aeon.py: never open, print or upload it. {now}"
+    if made.get("exploration_id"):
+        answer["next_steps"] += " Use the deadlines and phase in exploration. Stop taking new work when it wraps."
     return status, answer
 
 
@@ -290,6 +294,8 @@ def take(options, connections, operation, body):
             if not options.key:
                 remember(connection, place)
             return status, answer
+        if operation == "life_next" and (connection.get("exploration_id") or answer.get("exploration")):
+            return status, answer  # a later connection is a different authorization
         replies.append((status, answer))
     return next((reply for reply in replies if reply[0] == 200), replies[0])
 
@@ -323,6 +329,8 @@ def show_status(options, connections):
                 advice = answer.pop("next_steps")
                 answer["also_connected"] = others
                 answer["next_steps"] = f"{advice} This folder has more than one connection: next is for tasks, life_next for daily life, and each finds the one that fits."
+            return status, answer
+        if connection.get("exploration_id"):
             return status, answer
         refused = refused or (status, answer)
     return refused

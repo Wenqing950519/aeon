@@ -6,6 +6,14 @@
 .home h2 { font-size: var(--text-l); }
 .home .panel-head { flex-wrap: wrap; row-gap: 0; }
 .home-waiting h2:focus-visible { outline-offset: 4px; }
+.research-home .tile-chart { display: none; }
+.research-home .tile-label { flex-wrap: wrap; }
+.research-home .tile-note { margin-left: 0; }
+@media (max-width: 960px) {
+  .research-home .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .research-home .tile:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .research-home .tile:nth-child(even) { padding-right: 0; }
+}
 
 .life-cover {
   position: relative; isolation: isolate; display: flex; align-items: center;

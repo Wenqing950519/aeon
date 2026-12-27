@@ -14,6 +14,10 @@
 .roster-retired { padding: var(--s5) var(--s1) var(--s2); border-bottom: 1px solid var(--line-2); }
 .memory-cell { display: grid; gap: 4px; }
 .task-cell { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: end; gap: var(--s2); }
+.era-title { overflow-wrap: anywhere; }
+.copy-choices .pick { max-height: min(48dvh, 28rem); overflow: auto; padding: 3px; }
+.copy-person { display: flex; align-items: center; gap: var(--s2); min-width: 0; overflow-wrap: anywhere; }
+.copy-person .avatar { flex: none; }
 
 /* One resident */
 .resident { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: var(--s8); height: 100%; }

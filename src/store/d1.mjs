@@ -7,7 +7,8 @@
 import { compileBatch } from './d1-batch.mjs';
 import { ConflictError, DoubleError, StorageError } from './schema.mjs';
 import { countRows, countsBy, decodeRow, readCounts, selectRows } from './sql.mjs';
-import { LEFT, clearing } from './twins.mjs';
+import { directory } from './spaces.mjs';
+import { clearing } from './twins.mjs';
 
 function explained(error) {
   if (/UNIQUE constraint failed/.test(error.message)) return new DoubleError(error.message, { cause: error });
@@ -18,6 +19,19 @@ function explained(error) {
 
 export function openD1Store(db) {
   const prepare = ({ sql, params }) => db.prepare(sql).bind(...params);
+  const all = async (query) => (await prepare(query).all()).results;
+  const batch = async (queries) => {
+    try {
+      await db.batch(queries.map(prepare));
+    } catch (error) {
+      throw explained(error);
+    }
+  };
+  return directory(all, batch, (scope) => records(db, batch, scope));
+}
+
+function records(db, batch, scope) {
+  const prepare = ({ sql, params }) => db.prepare(scope.sql(sql)).bind(...params);
   const all = async (query) => (await prepare(query).all()).results;
 
   return {
@@ -40,13 +54,10 @@ export function openD1Store(db) {
       return answers.map(({ results }, index) => results.map((row) => decodeRow(queries[index].table, row)));
     },
     async commit(operations) {
-      try {
-        await db.batch(compileBatch(operations).map(prepare));
-      } catch (error) {
-        throw explained(error);
-      }
+      const queries = compileBatch(operations).map(({ sql, params }) => ({ sql: scope.sql(sql), params }));
+      await batch([...scope.before, ...queries]);
     },
-    leftovers: async () => clearing(await all(LEFT)),
+    leftovers: async () => clearing(await all(scope.left)),
     // Nothing to let go of: the binding belongs to the platform.
     close() {},
   };

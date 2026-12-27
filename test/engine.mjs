@@ -36,7 +36,8 @@ async function startD1() {
       await ready;
       return call(...args);
     };
-    return { ...Object.fromEntries(Object.entries(store).map(([name, call]) => [name, whenReady(call)])), close: store.close };
+    const wrapped = Object.fromEntries(Object.entries(store).map(([name, call]) => [name, whenReady(call)]));
+    return { ...wrapped, close: store.close, inSpace: store.inSpace };
   };
 }
 

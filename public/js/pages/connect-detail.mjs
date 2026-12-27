@@ -3,9 +3,11 @@ import { isOwnComputer } from '../address.mjs';
 import { button, errorState, facts, loading, mark, notice, panel, rows } from '../components.mjs';
 import { lifeBrief, taskBrief } from '../life-brief.mjs';
 import { confirmAction, openDrawer, runAction } from '../overlay.mjs';
+import { isResearch } from '../space.mjs';
 import { fill, formatDate, h, timeAgo } from '../ui.mjs';
 import { CONNECTION_STATE, KEY_SCOPE } from '../words.mjs';
 import { showWayIn } from './connect-recipes.mjs';
+import { archived } from './connect-words.mjs';
 import { lifeLink, lifeTitle, platform } from './life-controls.mjs';
 import { callBack } from './who-comes.mjs';
 
@@ -59,12 +61,16 @@ const recentTasks = (tasks) => (tasks.length
   ? rows(tasks.map(({ title, world_name: world, updated_at: at }) => h('li', null, h('span.grow.clip', null, title), world && h('span.small.soft', null, world), h('span.small.quiet', null, timeAgo(at)))), { tight: true })
   : h('p.soft', null, TEXT.nothing));
 
+const ended = (key) => ['expired', 'revoked'].includes(key.status);
+export const connectionState = (key) => mark(archived(key) && !ended(key)
+  ? { ...CONNECTION_STATE.expired, label: '僅供查閱' } : CONNECTION_STATE[key.status]);
+
 const recentChoices = (steps) => (steps.length
-  ? rows(steps.map((step) => h('li', null, h('a.link.grow.clip', { href: lifeLink(step) }, lifeTitle(step), step.outcome !== 'ok' && TEXT.unsure), h('span.small.soft', null, platform(step)), timeAgo(step.at))))
+  ? rows(steps.map((step) => h('li', null, h(isResearch ? 'span.grow.clip' : 'a.link.grow.clip', { href: isResearch ? null : lifeLink(step) }, lifeTitle(step), step.outcome !== 'ok' && TEXT.unsure), h('span.small.soft', null, platform(step)), timeAgo(step.at))))
   : h('p.soft', null, TEXT.noneChosen));
 
 async function revoke(ctx, key, node, close) {
-  const text = key.scope.type.startsWith('life') ? TEXT.revokeLife : TEXT.revokeText;
+  const text = archived(key) ? '收回後，這條連線就不能再用了。過去的紀錄會保留。' : key.scope.type.startsWith('life') ? TEXT.revokeLife : TEXT.revokeText;
   const agreed = await confirmAction({ title: TEXT.revokeTitle(key.label), text, action: TEXT.revoke, danger: true });
   if (agreed && await ctx.act(node, () => ctx.api.post(`/keys/${key.id}/revoke`), { done: TEXT.revokedDone })) close();
 }
@@ -98,6 +104,7 @@ function another({ scope: { type, world_id: world, resident_id: resident } }) {
 function nextStep(ctx, key, close) {
   const again = (variant) => button(TEXT.renew, { icon: 'key', variant, onclick: (node) => renew(ctx, key, node, close) });
   const take = button(TEXT.revoke, { variant: 'danger', onclick: (node) => revoke(ctx, key, node, close) });
+  if (archived(key)) return ended(key) ? null : take;
   return {
     active: () => [take, again(), button(TEXT.callBack, { variant: 'primary', onclick: () => callBack(key.label, wordsFor(key)) })],
     waiting: () => [take, again('primary')],
@@ -112,15 +119,15 @@ export async function openConnection(ctx, key) {
   openDrawer({
     title: key.label,
     body: h('div.stack', null,
-      TEXT.why[key.status] && notice({ text: TEXT.why[key.status](key) }),
+      archived(key) ? notice({ text: '研究紀元不能用這條連線替居民安排日常活動。這裡保留過去的紀錄。' }) : TEXT.why[key.status] && notice({ text: TEXT.why[key.status](key) }),
       facts([
-        [TEXT.status, mark(CONNECTION_STATE[key.status])],
+        [TEXT.status, connectionState(key)],
         [TEXT.scope, describeScope(key.scope)],
         key.scope.resident_names && [TEXT.people, key.scope.resident_names.join('、')],
         daily && [TEXT.steps, TEXT.used(key.steps_used, key.step_limit)],
         key.client_hint && [TEXT.client, key.client_hint],
         [TEXT.seen, lastSeen(key.last_seen)],
-        key.code_until && [TEXT.until, formatDate(key.code_until)],
+        !archived(key) && key.code_until && [TEXT.until, formatDate(key.code_until)],
         key.last_client && [TEXT.tool, key.last_client],
         key.last_model && [TEXT.model, key.last_model],
         [TEXT.created, formatDate(key.created_at)],

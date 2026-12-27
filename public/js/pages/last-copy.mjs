@@ -1,6 +1,8 @@
 // Which text was copied last for a task or a round. An AI takes its time, and until its answer is there the page may have
 // been closed, or may show a newer text. Only this browser knows it; `basis` is what the text was made from.
-const KEY = 'aeon-copied';
+import { spaceId } from '../space.mjs';
+
+const KEY = `aeon-copied:${spaceId}`;
 const MOST = 30;
 let pageOnly = false;
 let here = {}; // Where a browser keeps nothing, the page still knows until it is closed.

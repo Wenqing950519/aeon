@@ -3,18 +3,19 @@ import { button, notice } from '../components.mjs';
 import { saveFile } from '../files.mjs';
 import { numberField, openForm, pickField, textField } from '../forms.mjs';
 import { toast } from '../overlay.mjs';
+import { isResearch } from '../space.mjs';
 import { h } from '../ui.mjs';
 import { offerStart, pastePeople } from './people-paste.mjs';
 
 const MOST = 200;
-const title = (value) => textField({ name: 'name', label: '紀元名稱', placeholder: '例如：港口實驗', max: 40, value });
+const title = (value) => textField({ name: 'name', label: '名單名稱', placeholder: '例如：港口實驗', max: 40, value });
 const post = (ctx, era, op, data) => ctx.api.post(`/eras/${era.id}/${op}`, { ...data, version: era.version });
 const quantity = () => numberField({ name: 'count', label: '增加幾位', value: 1, min: 1, max: MOST, help: '他們只有編號。每次放進世界，都從沒有個性、記憶和經歷開始。' });
 
 const paste = (ctx, era) => pastePeople(ctx, era, async (profiles, batch) => {
   const { members } = await post(ctx, era, 'import', { batch, profiles });
   await ctx.refresh();
-  if (era.kind === 'living') offerStart(ctx, members);
+  if (era.kind === 'living' && !isResearch) offerStart(ctx, members);
   else toast(`加入了 ${members.length} 位。`);
 });
 
@@ -44,8 +45,8 @@ export function newEra(ctx, path) {
   kinds.addEventListener('change', show);
   show();
   return openForm({
-    kind: 'drawer', width: 480, title: '新增紀元', action: '建立',
-    fields: [h('p.soft', null, '另外準備一份實驗用的居民名單，和平常活動的居民分開。'), title(), kinds, count],
+    kind: 'drawer', width: 480, title: '新增實驗用的名單', action: '建立',
+    fields: [title(), kinds, count],
     onSubmit: async ({ name, kind, count: amount }) => {
       const { era } = await ctx.api.post('/eras', { name, kind, initial: amount ? { count: amount } : undefined });
       ctx.go(path, { era: era.id });

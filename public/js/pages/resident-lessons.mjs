@@ -3,6 +3,7 @@ import { button, importanceBar, mark, person } from '../components.mjs';
 import { openForm, textField } from '../forms.mjs';
 import { markIcon } from '../icons.mjs';
 import { confirmAction } from '../overlay.mjs';
+import { isResearch } from '../space.mjs';
 import { h, timeAgo, UNKNOWN } from '../ui.mjs';
 import { LESSON_STATUS, MEMORY_KIND, VIA, connectionName } from '../words.mjs';
 
@@ -41,7 +42,7 @@ function describeSource(source, worldName) {
 
 export function sourceLink(source, worldName, residentId) {
   const text = describeSource(source, worldName);
-  if (source.via !== 'life' || !source.step) return text;
+  if (isResearch || source.via !== 'life' || !source.step) return text;
   return h('a.lesson-source', { href: `#/residents/${residentId}?step=${source.step}` }, text);
 }
 

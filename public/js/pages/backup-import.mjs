@@ -41,7 +41,7 @@ function consequences(preview, retention) {
 async function confirmBackup(ctx, preview, { state, saveBefore, again }) {
   const { replaces } = preview;
   const download = replaces && !state.automatic;
-  const text = [again && TEXT.moved, TEXT.madeAt(preview), ...(replaces ? consequences(preview, state.automatic ? TEXT.saved : TEXT.saveFile) : [])];
+  const text = [ctx.spaceName && `只放回「${ctx.spaceName}」，其他紀元不會變動。`, again && TEXT.moved, TEXT.madeAt(preview), ...(replaces ? consequences(preview, state.automatic ? TEXT.saved : TEXT.saveFile) : [])];
   const action = replaces ? (download ? TEXT.download : TEXT.replaces) : TEXT.fresh;
   const accepted = await confirmAction({ title: replaces ? TEXT.title : TEXT.fresh, text, action, danger: replaces && !download });
   if (!accepted || ctx.signal.aborted) return false;

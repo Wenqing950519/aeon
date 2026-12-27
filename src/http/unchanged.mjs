@@ -17,11 +17,11 @@ export async function answerUnlessKnown(ctx, request, work) {
   const [knownData, knownAnswer] = readTag(request);
   // Read before the data: a change that lands in between then shows up at the next request.
   const change = await ctx.store.get('changes', { id: 'aeon' });
-  const data = await short([change?.stamp, Math.floor(ctx.now() / LASTS), request.url].join('\n'));
+  const data = await short([ctx.space?.id, change?.stamp, Math.floor(ctx.now() / LASTS), request.url].join('\n'));
   const tag = (answer) => ({ etag: `"${data}-${answer}"` });
   const unchanged = (answer) => new Response(null, { status: 304, headers: { 'cache-control': 'no-store', ...tag(answer) } });
   if (data === knownData) return unchanged(knownAnswer);
   const text = JSON.stringify(await work());
-  const answer = await short(text);
+  const answer = await short((ctx.space?.id ?? '') + text);
   return answer === knownAnswer ? unchanged(answer) : jsonText(text, 200, tag(answer));
 }

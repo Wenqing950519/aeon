@@ -1,5 +1,6 @@
 // What a connection may do, in one sentence, said back before it is made, and the request that makes it. Nothing here
 // touches the page or the network, so a test can hold every kind of connection against what the server really does.
+import { isResearch } from '../space.mjs';
 import { formatMoment, formatNumber } from '../ui.mjs';
 
 const DAY = 86_400_000;
@@ -12,8 +13,9 @@ export const LIMITED_AGAIN = '原本設的「不限步數」會關掉。';
 
 export const MOST_STARTED = 200; // As many residents as one request may start.
 
-// Whether nothing can be done with a connection any more, by the state the server gives it.
-export const isOver = ({ status }) => ['spent', 'expired', 'revoked'].includes(status);
+// A research space can retain a record of an old connection but never use it for daily life.
+export const archived = (key) => isResearch && key.scope.type.startsWith('life');
+export const isOver = (key) => archived(key) || ['spent', 'expired', 'revoked'].includes(key.status);
 
 const listOf = (names) => (names.length > NAMED ? `${names.slice(0, 2).join('、')}等 ${formatNumber(names.length)} 位` : names.join('、'));
 const namesOf = (rows) => listOf(rows.map(({ name }) => name));
@@ -72,7 +74,8 @@ const MAY = {
   all({ worlds }) {
     const hosts = worlds.some(({ hosted }) => hosted) ? '、當主持人' : '';
     const apart = worlds.some(({ study }) => study) ? '，也不能參加用研究副本的世界' : '';
-    return [`可以替世界裡的居民做決定${hosts}，也能做你交辦的事`, null, `不能陪居民過日子${apart}，需要的話另外建立一條。`];
+    const note = isResearch ? apart && '使用研究副本的世界，要另外為那個世界建立連線。' : `不能陪居民過日子${apart}，需要的話另外建立一條。`;
+    return [`可以替世界裡的居民做決定${hosts}，也能做你交辦的事`, null, note];
   },
   life: sayLife,
   world({ worlds }, { world_id: id }) {

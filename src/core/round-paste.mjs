@@ -3,7 +3,7 @@
 import { applyAction, applySteps, collectTogether, previousTurns, requireRunning } from './engine.mjs';
 import { AeonError } from './errors.mjs';
 import { findAnswer } from './find-answer.mjs';
-import { isObject, onlyFields, readText } from './input.mjs';
+import { isObject, onlyFields, readText, refuseGarbled } from './input.mjs';
 import { memoryFor } from './memory.mjs';
 import { MAX_REPORT, buildPacket } from './packet.mjs';
 import { COPIED, PASTED, pasteAnswer, readSender, receiptBefore, requireWaiting, takeLesson, taskNamed, unpack, writtenFrom } from './paste.mjs';
@@ -31,7 +31,10 @@ function readPeople(input) {
 function shareOut(text, seats, names) {
   const { answer, problem } = findAnswer(text, 'round', { marker: seats.join('|') });
   if (problem) throw new AeonError(problem);
-  if (!isObject(answer)) throw new AeonError('no_answer_found');
+  if (!isObject(answer)) {
+    refuseGarbled({ text });
+    throw new AeonError('no_answer_found');
+  }
   const isAlone = (seat) => seats.filter((other) => names[other] === names[seat]).length === 1;
   const shares = new Map(seats.map((seat) => [seat, answer[seat] ?? (isAlone(seat) ? answer[names[seat]] : undefined)]));
   if ([...shares.values()].every((share) => !isObject(share))) throw new AeonError('no_answer_found');
@@ -70,6 +73,7 @@ async function takeShare(tx, { world, task: asked, share, sender, entry, batch }
   const task = await taskNamed(tx, asked, code);
   requireWaiting(task);
   if (!answer) return { accepted: false, message: '回答裡沒有寫到這一位。' };
+  refuseGarbled(answer);
   const { step, basis } = await writtenFrom(tx.store, task, { code, input: entry, answer, world });
   const before = await receiptBefore(tx, { task, answer, lesson, step, world, copyAgain: COPY_ROUND, isEarlier: task !== asked });
   if (before) return { task_id: task.id, round: task.round, ...before };

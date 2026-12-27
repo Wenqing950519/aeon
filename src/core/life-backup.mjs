@@ -12,6 +12,7 @@ import { webAddress } from './life-state.mjs';
 import { rowsBy, rowsById } from './lookup.mjs';
 import { AEON_LOG } from './tx.mjs';
 import { TABLES } from '../store/schema.mjs';
+import { hasFields, isListOf, isOneOf, isText } from '../templates/soundness.mjs';
 
 export const LIFE_KINDS = ['life_configured', 'life_taken', 'life_prepared', 'life_rechecked', 'life_committed', 'life_yielded'];
 const LESSON_KINDS = ['lesson_proposed', 'lesson_approved', 'lesson_rejected'];
@@ -55,9 +56,11 @@ function checkSettings(state, data) {
 }
 
 // A step chosen by hand comes along with the person: it needs no leave and uses none of the steps there are.
-function verifyReservation(state, remaining, isByHand) {
-  const credit = isByHand || (state.remaining === 0 && state.continuous) ? 1 : 0;
-  valid((state.enabled || isByHand) && natural(remaining) && remaining === state.remaining + credit - 1);
+function verifyReservation(state, remaining, actor, decision) {
+  const isByHand = actor.id === BY_HAND.id;
+  const extra = decision.origin?.exploration === actor.id && actor.id?.startsWith('timed_') && decision.exploration_grant === 1;
+  const credit = isByHand || extra || (state.remaining === 0 && state.continuous) ? 1 : 0;
+  valid((state.enabled || isByHand || extra) && natural(remaining) && remaining === state.remaining + credit - 1);
   state.granted += credit;
 }
 
@@ -66,7 +69,7 @@ async function checkPrepared(state, row, event, index) {
   const { decision, resident_id: resident } = row;
   valid(!state.pending_id && row.seq === state.revision + 1 && row.seq === data.revision && row.id === data.step_id);
   const isByHand = actor.id === BY_HAND.id;
-  verifyReservation(state, data.remaining, isByHand);
+  verifyReservation(state, data.remaining, actor, decision);
   valid(row.prepared_at === at && row.reply_to === decision.reply_to);
   valid(decision.remaining === state.remaining && decision.base_revision === state.revision && decision.cost === (isByHand ? 0 : 1));
   valid(decision.open_question === state.open_question && decision.web_question === state.web_question);
@@ -210,11 +213,41 @@ async function checkLessons(next, id, lessons, memo) {
 
 const startLine = () => ({ seq: 0, attempt: null, taught: 0, state: { ...emptyHistory(), remaining: 0, granted: 0, last_claim_at: null, generation: 0 } });
 
+// A copy starts at step zero. Only inherited choices and interests can come from the
+// first entry. All activity, connections and granted steps must still be replayed.
+const beforeStart = (n) => Number.isSafeInteger(n) && n <= 0;
+const isSource = (id) => isText(id) && Boolean(material(id));
+const isGoal = hasFields({ text: isText, started: beforeStart, target: (id) => id === null || isSource(id) });
+const isGrowth = hasFields({
+  interests: isListOf(hasFields({ name: isText, sources: isListOf(isSource), count: natural, step: beforeStart })),
+  recent: isListOf(isSource), contacts: (items) => Array.isArray(items) && items.length === 0,
+  goal: (goal) => goal === null || isGoal(goal), history: isListOf((old) => isGoal(old) && beforeStart(old.ended)),
+});
+const isPreferenceStats = hasFields({
+  context: isOneOf('normal', 'last'), support: natural, counter: natural,
+  score: (value) => Number.isFinite(value) && value >= 0 && value <= 1,
+});
+const isPreference = (item) => isPreferenceStats(item) && (item.latest === undefined ? item.revision === undefined
+  : isOneOf('reference', 'field')(item.latest) && natural(item.revision));
+
+function inherit(state, id, initial) {
+  valid(id.startsWith('res_copy_'));
+  const { preferences, open_question, web_question, next_options, last } = initial;
+  valid(isListOf(isPreference)(preferences) && isListOf(isSource)(next_options));
+  valid(isText(open_question) && isText(web_question));
+  valid(last === null || (Object.keys(last).length === 1 && isGrowth(last.growth)));
+  Object.assign(state, { preferences, open_question, web_question, next_options, last });
+}
+
 async function goThroughLine({ next, tally, most }, life, line) {
   const { resident_id: id } = life;
   const limit = Math.min(EVENTS, most);
   const events = await next.list('events', { where: { about: id, kind: { in: LIFE_KINDS }, seq: { gt: line.seq } }, order: 'seq', limit });
-  if (!line.seq) valid(events[0].kind === 'life_configured' && events[0].at === life.created_at);
+  if (!line.seq) {
+    valid(events[0].kind === 'life_configured' && events[0].at === life.created_at);
+    const initial = events[0].data.initial;
+    if (initial) inherit(line.state, id, initial);
+  }
   await follow(life, line, events, await gather(next, id, events));
   tally.steps -= events.length;
   if (events.length === limit) return { rows: limit, at: { line: { ...line, seq: events.at(-1).seq } } };

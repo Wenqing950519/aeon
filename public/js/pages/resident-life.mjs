@@ -3,6 +3,7 @@ import { segmentBar } from '../charts.mjs';
 import { button, facts } from '../components.mjs';
 import { openDrawer } from '../overlay.mjs';
 import { formatDate, formatShare, h, timeAgo } from '../ui.mjs';
+import { discoveryRecord } from './exploration-trace.mjs';
 import { canTake, editLife, lifeLink, lifeMark, lifeTitle, nextReason, platform, stepsLeft } from './life-controls.mjs';
 import { startExploration } from './life-start.mjs';
 import { whoComes } from './who-comes.mjs';
@@ -10,6 +11,7 @@ import { whoComes } from './who-comes.mjs';
 const AT_LAST = { normal: '', last: '只剩一步時，' };
 const COUNTED = { normal: '算進偏好的選擇', last: '只剩一步時的選擇' };
 const VERIFICATION = {
+  discovery: '本場探索紀錄',
   offline: '街區的資料', reported: 'AI 說它看到的，紀元沒有查證', reflection: '自己回想，沒有讀新的東西', rest: '休息', unknown: '沒有得到結果',
 };
 const SPEAKS_FOR_ITSELF = ['offline', 'rest'];
@@ -49,7 +51,7 @@ function atDecision({ decision, alternatives, prepared_at, memory }) {
     alternatives.length > 0 && ['當時的選項', alternatives.join('、')], decision.open_question && ['上次留下的問題', decision.open_question],
     ['個性', decision.profile.persona || NOT_SET], memory && ['記憶', `第 ${memory.number} 版，${memory.items} 條裡用了 ${memory.brought.length} 條`],
     ['誰選的', platform(decision.origin)], canReadWeb && ['讀得到什麼', '街區的資料，和你核准的公開網頁'],
-    ['什麼時候', formatDate(prepared_at)], !isByHand(decision) && ['選之前', `還有 ${decision.remaining} 步`],
+    ['什麼時候', formatDate(prepared_at)], !isByHand(decision) && [decision.origin.exploration ? '原有步數' : '選之前', `還有 ${decision.remaining} 步`],
   ]), memory?.brought.length > 0 && h('details', null, h('summary', null, '當時用了哪些記憶'),
     h('ol.stack', null, memory.brought.map((text) => h('li', null, text))))];
 }
@@ -73,7 +75,7 @@ function explain(step) {
       h('h3', null, '選的時候'), atDecision(step),
       h('details', null, h('summary', null, '當時街區有哪些消息'), h('ul.stack', null, decision.notices.map((item) =>
         h('li', null, item.text, h('p.small.soft', null, item.titles.join('、')))))),
-      h('h3', null, '後來'), afterwards(step),
+      h('h3', null, '後來'), afterwards(step), discoveryRecord(step),
       h('h3', null, '偏好有沒有變'), h('p', null, evidenceChange(step)),
       change && h('p.small.soft', null, '每則消息只算第一次，而且要真的有得選。只剩一步時的選擇分開算。')),
   });
@@ -88,6 +90,7 @@ function timelineRow(step) {
       h('div.row-wide', null, h('strong', null, lifeTitle({ ...step, kind: decision.kind })), h('span.small.quiet', null, timeAgo(committed_at ?? prepared_at))),
       h('p', null, decision.reason),
       saved && result.observed && h('blockquote', null, result.observed),
+      result?.discovery && h('blockquote', null, result.discovery.summary),
       change && h('p.step-change.small', null, evidenceChange(step)),
       h('div.step-tools', null, h('span.small.soft', null, result ? VERIFICATION[result.verification] : WAITS, ' · ', platform(result?.environment ?? decision.origin), step.published && ' · 分享到留言板'),
         button('為什麼這樣選', { small: true, onclick: () => explain(step) }))));
@@ -145,6 +148,13 @@ function preferenceLine(row, pref) {
 
 const OUTCOME = { deferred: '先放著', dropped: '放下了', completed: '達成了' };
 
+function interest(item, evidence) {
+  if (item.kind !== 'discovery') return h('div.row-wide', null, h('span', null, `${item.name}，讀過 ${item.count} 份`), evidence(item.step));
+  return h('details', null, h('summary', null, `自行探索 ${item.count} 步`),
+    h('p.small.soft', null, '依多次自選行動推測，和居民寫下的計畫分開。'),
+    item.evidence.map(({ step }) => h('p', null, evidence(step))));
+}
+
 // Only what is there is shown. What is still missing is said once, at the end.
 function development({ growth, life }) {
   const { goal, history, interests, relationships } = growth ?? { history: [], interests: [], relationships: [] };
@@ -154,7 +164,7 @@ function development({ growth, life }) {
       goal && h('p', null, goal.text, ' · ', evidence(goal.started)),
       history.length > 0 && h('details', null, h('summary', null, '過去的目標'), history.map((item) => h('p.small', null, OUTCOME[item.status], ' · ', item.text, ' · ', evidence(item.ended)))),
     ]],
-    ['興趣', interests.length > 0 && interests.map((item) => h('div.row-wide', null, h('span', null, `${item.name}，讀過 ${item.count} 份`), evidence(item.step)))],
+    ['興趣', interests.length > 0 && interests.map((item) => interest(item, evidence))],
     ['社會關係', relationships.length > 0 && relationships.map((item) => h('p.small', null, item.name, item.mutual && '，常有往來',
       `，讀過對方分享的 ${item.followed} 次，對方也讀過他的 ${item.received} 次 `, item.step && evidence(item.step)))],
     ['偏好', life.preferences.length > 0 && life.preferences.map((pref) => preferenceLine(life, pref))],

@@ -4,7 +4,7 @@ import { material, titleOf } from './district.mjs';
 import { AeonError, mustFind } from './errors.mjs';
 import { findAnswer } from './find-answer.mjs';
 import { pinPerson, requireOriginal } from './identity.mjs';
-import { isObject, onlyFields, readFlag, readInteger, readText } from './input.mjs';
+import { isObject, onlyFields, readFlag, readInteger, readText, refuseGarbled } from './input.mjs';
 import { lifeLook, lifeNext, lifeYield } from './life-access.mjs';
 import { isOnBoard } from './life-board.mjs';
 import { lifeCommit } from './life-commit.mjs';
@@ -92,7 +92,10 @@ function checkName(answer, { name }, wanted) {
 function readAnswer(text, kind, { you, revision }) {
   const { answer, problem } = findAnswer(text, kind);
   if (problem) refuse(problem);
-  if (!answer) refuse('no_answer_found');
+  if (!answer) {
+    refuseGarbled({ text });
+    refuse('no_answer_found');
+  }
   checkName(answer, you, nameText(you, stepOf(revision), kind));
   return answer;
 }
@@ -123,6 +126,7 @@ function readChoice(packet, text) {
   if (!CHOICES.includes(kind)) wrong('kind', '看不出選了哪一件事。請 AI 照「回答的樣子」重新回答，再貼一次。', 'must be read, reflect or rest');
   const said = { intent: oneLine(choice.intent), reason: oneLine(choice.reason) };
   const decided = { kind, intent: progressText(said, 'intent'), reason: progressText(said, 'reason') };
+  refuseGarbled(decided);
   if (kind === 'rest') return { ...decided, minutes: restOf(choice) };
   if (kind === 'reflect') return decided;
   const followed = closely(String(choice.post ?? ''));
@@ -157,12 +161,14 @@ function readReview(row, text, { you, social }) {
   const isRead = row.decision.kind === 'read';
   const wording = isObject(lesson) ? lesson.text : lesson;
   const aim = isObject(goal) ? { ...goal, ...('text' in goal && { text: oneLine(goal.text) }) } : goal && { action: 'set', text: oneLine(goal) };
-  return {
+  const result = {
     ...(typeof question === 'string' && { open_question: oneLine(question) }),
     ...(aim && isRead && row.attempts === 1 && { goal: aim }),
     ...(wording && { lesson: { text: oneLine(wording) } }),
     ...(publish === true && isRead && social && { publish: true }),
   };
+  refuseGarbled(result);
+  return result;
 }
 
 function describeSaved({ seq, decision, result, receipt }, { wake_at }) {

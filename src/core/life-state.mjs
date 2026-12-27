@@ -130,13 +130,13 @@ export function lifeStatus(life, at, paused = false) {
 }
 
 export function summary(person, life, at, paused) {
-  const state = lifeStatus(life, at, paused);
+  const state = lifeStatus(life?.session?.exploration ? { ...life, enabled: true } : life, at, paused);
   const row = { resident_id: person.id, name: person.name, color: person.color, demo: person.demo, status: state };
   if (!life) return { ...row, enabled: false, remaining: 0, completed: 0, revision: 0, preferences: [], web_sources: [], next_options: [] };
   const { owner, stamp, session, ...rest } = life;
   if (rest.last?.growth) {
     const { growth, ...latest } = rest.last;
-    rest.last = latest;
+    rest.last = latest.action_id ? latest : null; // Inherited interests are not an activity here.
     rest.interest = growth.interests[0]?.name ?? null;
     rest.goal = growth.goal;
   }
@@ -256,6 +256,6 @@ export async function lifeDetail(ctx, id, { before, preference, step, limit = 30
   ]);
   const memoryOf = await memoriesOf(store, rows.slice(0, limit));
   const actions = rows.slice(0, limit).map((row) => ({ ...forAdmin(row), memory: memoryOf(row.decision) }));
-  return { life: summary(person, life, at, state.paused), growth: await growthOf(store, life), origin, actions,
+  return { life: summary(person, life, at, state.paused), growth: await growthOf(store, life, { observe: true }), origin, actions,
     next_before: rows.length > limit ? actions.at(-1).seq : null, board: life ? await districtBoard(store, life) : [], helpers: await helpersForLife(ctx, { id, life }) };
 }

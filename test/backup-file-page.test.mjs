@@ -59,7 +59,7 @@ test('the downloaded file and a legacy selected file can both be tried without r
   const download = t.mock.method(URL, 'createObjectURL', () => 'blob:backup');
   await open('#/settings');
   await press('匯出全部資料');
-  assert.match(question(), /已開始下載.*試過了，放得回來/s);
+  assert.match(question(), /已開始下載.*紀元一.*試過了，放得回來/s);
   assert.match(question(), /4 位居民、1 個世界、12 筆活動紀錄/);
   assert.equal(download.mock.callCount(), 1);
   assert.equal(await download.mock.calls[0].arguments[0].text(), await exported.text());

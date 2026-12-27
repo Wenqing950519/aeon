@@ -9,14 +9,28 @@ export const isObject = (value) => Boolean(value) && typeof value === 'object' &
 
 export const isInteger = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
-// Some tools on Windows put a question mark in place of every Chinese character. What was meant is gone by then.
-const LOST = /[?\uFFFD]/g;
+// Some tools on Windows put a question mark in place of every Chinese character. Question marks are also valid
+// punctuation and code. Look for runs where characters should be, such as ??1 and Alice ?? door???? hello.
+// A question mark that could be ordinary punctuation tells us nothing about the original text.
+const LOST_NAME = /^\?[a-z0-9]|\?{2,}[a-z0-9]|[0-9]\?{2,}|\uFFFD/iu;
+const LOST_START = /^\?{4,}(?=[a-z0-9])/iu;
+// A run in place of a word plus other damaged fragments in the same line.
+// A single '??' between operands is common in code. Repeated punctuation at the end of a sentence is fine.
+function lostWords(text) {
+  if (!text.includes('??')) return false;
+  return text.split(/\r?\n/u).some((line) => {
+    const fragments = line.match(/\?{2,}/gu);
+    return fragments?.length >= 2 && fragments.some((run) => run.length >= 3)
+      && /(?:^|[ \t,;])\?{2,}[ \t]+[a-z0-9]/iu.test(line);
+  });
+}
 
-export function isGarbled(text) {
-  const lost = text.match(LOST)?.length ?? 0;
-  if (lost < 2) return false;
-  const rest = text.replace(LOST, '').replace(/\s/g, '').length;
-  return rest === 0 || (lost > 3 && rest <= lost);
+export function isGarbled(text, field) {
+  if (!/[?\uFFFD]/u.test(text)) return false;
+  const visible = text.trim();
+  if (!/[^?\s\uFFFD]/u.test(visible)) return field === 'name' || visible !== '?';
+  if (field === 'name' && LOST_NAME.test(visible)) return true;
+  return LOST_START.test(visible) || lostWords(visible) || /\uFFFD{2,}/u.test(visible);
 }
 
 // Looks at every text in the body, however deep it is.
@@ -24,7 +38,7 @@ export function refuseGarbled(body) {
   const waiting = [['', body]];
   while (waiting.length) {
     const [field, value] = waiting.pop();
-    if (typeof value === 'string' && isGarbled(value)) throw new AeonError('garbled_text', { field });
+    if (typeof value === 'string' && isGarbled(value, field)) throw new AeonError('garbled_text', { field });
     if (value && typeof value === 'object') for (const [key, inner] of Object.entries(value)) waiting.push([Array.isArray(value) ? field : key, inner]);
   }
 }

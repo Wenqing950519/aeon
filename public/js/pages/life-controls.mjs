@@ -3,6 +3,7 @@ import { button, mark, notice, person } from '../components.mjs';
 import { numberField, openForm, pickField, selectField, switchField, textField } from '../forms.mjs';
 import { formatDate, formatNumber, h } from '../ui.mjs';
 import { LIFE_STATUS } from '../words.mjs';
+import { discoveryTitle } from './exploration-trace.mjs';
 
 const UNTITLED = { reflect: '停下來回想', rest: '休息', web: '讀一個公開網頁' };
 
@@ -10,7 +11,10 @@ export const lifeLink = (row) => `#/residents/${row.resident_id}`;
 export const canTake = (row) => ['ready', 'unconfirmed'].includes(row.status);
 export const stepsLeft = (row) => (row.continuous ? '不限步數' : `還有 ${formatNumber(row.remaining)} 步`);
 export const platform = (source) => [source?.client, source?.model].filter(Boolean).join(' · ') || '沒有說是哪個 AI';
-export const lifeTitle = (step) => (step.title ? `讀「${step.title}」` : UNTITLED[step.kind] ?? '讀一份資料');
+export function lifeTitle(step) {
+  if (step.kind === 'discover') return discoveryTitle(step.decision?.tool?.action);
+  return step.title ? `讀「${step.title}」` : UNTITLED[step.kind] ?? '讀一份資料';
+}
 
 // Someone who only takes steps a person carries over is not waiting for any AI, but for that person.
 const CARRIED = { ...LIFE_STATUS.closed, label: '等你幫他選', mark: 'waiting' };

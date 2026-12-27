@@ -44,6 +44,6 @@ export async function visibleLives(store, at, options = {}) {
   const session = { client: CHAT_CLIENT, model: null, capabilities: ['offline'] };
   return lives.map((life) => {
     const lease_until = until.get(marker(life.resident_id));
-    return lease_until && life.enabled && !(life.lease_until > at) ? { ...life, owner: BY_HAND.id, lease_until, session } : life;
+    return lease_until && !(life.lease_until > at) ? { ...life, owner: BY_HAND.id, lease_until, session } : life;
   });
 }

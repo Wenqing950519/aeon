@@ -228,6 +228,8 @@ const LOOKS = [
 // ---- What never touches the sample ----
 
 const ELSEWHERE = {
+  'a timed daily connection': ['POST /api/explorations', 'POST /api/explorations/:id/renew', 'POST /api/explorations/:id/wrap', 'POST /api/explorations/:id/stop'],
+  'the research space and its independent population': ['POST /api/spaces', 'PATCH /api/spaces/:id', 'POST /api/space-people'],
   'the account': ['POST /api/admin/setup', 'POST /api/admin/login', 'POST /api/admin/logout', 'POST /api/admin/password'],
   'makes or changes something of their own': ['POST /api/residents', 'POST /api/eras', 'POST /api/eras/:id/import', 'POST /api/eras/:id/rename', 'POST /api/eras/:id/delete'],
   'holds for all of AEON': ['POST /api/life/parallelism', 'POST /api/rules', 'POST /api/aeon/pause', 'POST /api/aeon/resume', 'POST /api/aeon/settings'],

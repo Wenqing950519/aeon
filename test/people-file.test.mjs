@@ -159,5 +159,5 @@ test('the check names whoever has only question marks left, before anybody is ad
   const base = openBase();
   t.after(() => base.store.close());
   const { people } = await base.must('POST', '/api/residents/read', { text: '小雨：溫柔\n小張：???\n小\uFFFD：安靜', era: 'living' });
-  assert.deepEqual(people.map(({ notes }) => notes), [[], ['個性只剩下問號，原本的字已經不見了，請重新填。'], ['名字裡有壞掉的字，請重新填。']]);
+  assert.deepEqual(people.map(({ notes }) => notes), [[], ['個性看起來有壞掉的字，請從原文重新填。'], ['名字裡有壞掉的字，請重新填。']]);
 });

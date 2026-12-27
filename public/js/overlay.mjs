@@ -2,6 +2,7 @@
 import { button, iconButton } from './components.mjs';
 import { follow, giveFocusBack, noteFocus } from './focus.mjs';
 import { icon, markIcon } from './icons.mjs';
+import { spaceId } from './space.mjs';
 import { fill, h } from './ui.mjs';
 
 const STAY = 4000;
@@ -19,12 +20,13 @@ export function toast(text, { tone } = {}) {
   setTimeout(dismiss, tone === 'red' ? STAY * 2 : STAY);
 }
 
-const TOLD_LATER = 'aeon-told-later';
+const TOLD_LATER = `aeon-told-later:${spaceId}`;
 
 // For a command after which nothing on the page is true any more: the page starts over, and says this once it is back.
 export function startOver(text) {
   sessionStorage.setItem(TOLD_LATER, text);
-  location.replace('/');
+  // A fragment here could leave the current document (and its old answers) alive.
+  location.replace(`/?space=${encodeURIComponent(spaceId)}`);
 }
 
 export function tellWhatWaits() {

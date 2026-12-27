@@ -1,0 +1,31 @@
+/* Timed exploration shares the resident picker and the normal connection drawer. */
+.explore { overflow-wrap: anywhere; }
+.explore .choice { justify-self: start; max-width: 100%; flex-wrap: wrap; }
+.explore .row, .explore .row-wide, .explore .copy { flex-wrap: wrap; }
+.explore .copy pre { flex: 1 1 100%; max-height: 92px; }
+.explore .life-selection .pick { max-height: 24dvh; }
+.explore summary { cursor: pointer; }
+.explore-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--s3); }
+.explore-preview { gap: var(--s1); padding: var(--s3); background: var(--sunk); border-radius: var(--radius-s); }
+.explore-person { padding-block: var(--s3); border-top: 1px solid var(--line); }
+.explore-person > .stack { padding: var(--s3) var(--s2) 0; }
+.explore-person ol:empty, .explore-person .facts:empty { display: none; }
+dialog:has(.explore) .overlay-foot { flex-wrap: wrap; }
+dialog:has(.explore) .overlay-foot .field-error:not(:empty) { flex-basis: 100%; }
+@media (max-width: 420px) {
+  .explore .choice button { padding-inline: 6px; }
+  dialog:has(.explore) .overlay-foot .btn { padding-inline: var(--s2); }
+  .drawer:has(.explore) { width: 100%; }
+}
+.explore-abilities { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-s); }
+.explore-abilities th, .explore-abilities td { text-align: center; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.explore-abilities th:first-child { text-align: left; width: 28%; }
+.explore-abilities thead { color: var(--ink-2); background: var(--sunk); }
+.explore-abilities tbody th { font-weight: 500; }
+.explore-source { padding: var(--s2); background: var(--sunk); border-radius: var(--radius-s); }
+.explore-source p { white-space: pre-wrap; }
+@media (max-width: 420px) {
+  .explore-abilities thead th { font-size: var(--text-xs, 12px); }
+  .explore-abilities thead th:nth-child(2) { width: 18%; }
+  .explore-abilities thead th:nth-child(3) { width: 24%; }
+}

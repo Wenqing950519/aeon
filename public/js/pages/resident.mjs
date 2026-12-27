@@ -3,6 +3,7 @@ import { segmentBar } from '../charts.mjs';
 import { avatar, button, emptyState, facts, loading, mark, pageFrame, tabs, tile, tiles } from '../components.mjs';
 import { confirmAction } from '../overlay.mjs';
 import { isEpisode, outcomeLegend, personTrack } from '../rounds.mjs';
+import { isResearch } from '../space.mjs';
 import { firstDay, nameDays, taskTrack } from '../time-series.mjs';
 import { formatDate, formatMoment, formatNumber, h } from '../ui.mjs';
 import { WORLD_STATUS } from '../words.mjs';
@@ -46,7 +47,7 @@ async function load(ctx) {
   const detail = await ctx.api.get(path, { query: { since: firstDay() } });
   const { tab, before, preference, step } = ctx.query;
   const [life, part] = await Promise.all([
-    !detail.research && ctx.api.get(`${path}/life`, { query: { before, preference, step } }),
+    !detail.research && (!isResearch || tab === 'lab') && ctx.api.get(`${path}/life`, { query: { before, preference, step } }),
     PARTS[tab]?.(ctx, path),
   ]);
   return { ...detail, ...life, days: nameDays(detail.days), isRetired: detail.resident.status === 'retired', tab, part };
@@ -70,7 +71,7 @@ function identity(ctx, data) {
       h('section', null, h('h2', null, TEXT.persona), h('p.prose.soft', null, persona || TEXT.unset)),
       h('section.core', null, h('header.row-wide', null, h('h2', null, TEXT.core), h('span.tiny.quiet', null, TEXT.coreNote)), facts(['role', 'values', 'boundaries'].map((field) => [TEXT[field], core[field] || TEXT.unset]))),
       h('section', null, h('h2', null, TEXT.review), h('p.small.soft', null, automatic ? TEXT.automatic : TEXT.manual)),
-      handoffs(ctx, data)),
+      !isResearch && handoffs(ctx, data)),
     !isRetired && !research && h('footer', null,
       button(TEXT.retire, { icon: 'retire', small: true, variant: 'quiet', disabled: Boolean(unfinished), onclick: (node) => retire(ctx, resident, node) }),
       unfinished && h('p.tiny.quiet', null, TEXT.busy(unfinished.name))));
@@ -137,7 +138,7 @@ function draw(ctx, data) {
       selected: data.tab,
       onSelect: (tab) => turnTo(ctx, { tab, from: null, decided: null }),
       items: [
-        ...research ? [] : [{ id: 'life', label: '活動', draw: () => lifeTab(ctx, data) }],
+        ...research || isResearch ? [] : [{ id: 'life', label: '活動', draw: () => lifeTab(ctx, data) }],
         { id: 'memory', label: TEXT.memory, count: memory.items.length, draw: () => memoryTab(ctx, view) },
         { id: 'versions', label: TEXT.versions, count: counts.versions, draw: whenRead('versions', (list) => versionsTab(ctx, view, list)) },
         { id: 'lessons', label: TEXT.lessons, count: counts.lessons.pending, draw: whenRead('lessons', (lists) => lessonsTab(ctx, view, lists)) },
@@ -155,7 +156,7 @@ export default {
   title: TEXT.title,
   styles: 'residents',
   render(ctx) {
-    if (ctx.query.choose) startExploration(ctx, ctx.params.id, { isChat: true });
+    if (!isResearch && ctx.query.choose) startExploration(ctx, ctx.params.id, { isChat: true });
     return ctx.live({ selector: 'div.whole', load: () => load(ctx), draw: (data) => draw(ctx, data) });
   },
 };

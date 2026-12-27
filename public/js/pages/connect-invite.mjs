@@ -3,6 +3,7 @@ import { isOwnComputer } from '../address.mjs';
 import { button, notice, person } from '../components.mjs';
 import { numberField, openForm, pickField, readForm, selectField, switchField, textField } from '../forms.mjs';
 import { runAction } from '../overlay.mjs';
+import { isResearch } from '../space.mjs';
 import { fill, h } from '../ui.mjs';
 import { KEY_SCOPE } from '../words.mjs';
 import { openWay, showWayIn } from './connect-recipes.mjs';
@@ -41,10 +42,11 @@ const STEPS = 5;
 const FEW = 12; // Up to here everybody fits in a plain list.
 
 async function loadChoices(api) {
-  const [{ worlds }, { residents }, { settings }, { keys }] = await Promise.all(['/worlds/names', '/life', '/aeon/settings', '/keys'].map((path) => api.get(path)));
+  const [{ worlds }, { residents }, { settings }, { keys }] = await Promise.all(['/worlds/names', isResearch ? '/residents/names' : '/life', '/aeon/settings', '/keys'].map((path) => api.get(path)));
+  const people = isResearch ? residents.filter(({ status }) => status === 'active').map(({ id, name }) => ({ resident_id: id, name })) : residents;
   const taken = new Set(keys.filter((key) => !isOver(key)).map(({ label }) => label));
   const names = [TEXT.own, ...Array.from({ length: taken.size }, (_, index) => `${TEXT.own} ${index + 2}`)];
-  return { worlds: worlds.filter(({ status }) => status !== 'finished'), residents, days: settings.key_days, name: names.find((name) => !taken.has(name)) };
+  return { worlds: worlds.filter(({ status }) => status !== 'finished'), residents: people, days: settings.key_days, name: names.find((name) => !taken.has(name)) };
 }
 
 const listed = (first, items, id) => [{ value: '', label: first }, ...items.map((item) => ({ value: item[id], label: item.name }))];
@@ -53,7 +55,7 @@ function kindField({ worlds, residents }, chosen) {
   const missing = { world: !worlds.length, resident: !residents.length, life: !residents.length, host: !worlds.some(({ hosted }) => hosted) };
   const content = (type) => h('span.scope-option', null, h('strong', null, KEY_SCOPE[type]), h('span.small.soft', null, missing[type] ? TEXT.missing[type] : TEXT.about[type]));
   return pickField({ name: 'type', label: TEXT.what, value: missing[chosen] ? 'all' : chosen,
-    options: Object.keys(TEXT.about).map((value) => ({ value, content: content(value), disabled: missing[value] })) });
+    options: Object.keys(TEXT.about).filter((type) => !isResearch || type !== 'life').map((value) => ({ value, content: content(value), disabled: missing[value] })) });
 }
 
 function groupField(residents) {
@@ -112,12 +114,12 @@ const byHand = (ctx, close) => notice({
 export async function openInvite(ctx, hints = {}) {
   const choices = await loadChoices(ctx.api);
   if (ctx.signal.aborted) return;
-  const wanted = hints.world ? 'world' : hints.life ? 'life' : 'all';
-  const life = lifeFields(choices, hints);
+  const wanted = hints.world ? 'world' : hints.life && !isResearch ? 'life' : 'all';
+  const life = !isResearch && lifeFields(choices, hints);
   const parts = {
     world: h('div', null, selectField({ name: 'world_id', label: TEXT.world, options: listed(TEXT.pickWorld, choices.worlds, 'id'), value: hints.world ?? '' })),
     resident: h('div', null, selectField({ name: 'resident_id', label: TEXT.resident, options: listed(TEXT.pickResident, choices.residents, 'resident_id'), value: '' })),
-    life: life.node,
+    ...(life && { life: life.node }),
   };
   const said = h('p.invite-said', { 'aria-live': 'polite' });
   const request = crypto.randomUUID();

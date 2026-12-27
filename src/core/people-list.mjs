@@ -16,8 +16,8 @@ const LONGEST_TEXT = 1_500_000;
 // What would be refused once somebody presses 加入, or would stay broken for good, is said while it can still be put right.
 function noteTexts(person) {
   for (const [field, [longest, label]] of Object.entries(LONGEST)) {
-    if (isGarbled(person[field])) person.notes.push(`${label}只剩下問號，原本的字已經不見了，請重新填。`);
-    else if (person[field].includes('\uFFFD')) person.notes.push(`${label}裡有壞掉的字，請重新填。`);
+    if (person[field].includes('\uFFFD')) person.notes.push(`${label}裡有壞掉的字，請重新填。`);
+    else if (isGarbled(person[field], field)) person.notes.push(`${label}看起來有壞掉的字，請從原文重新填。`);
     const length = lengthOf(person[field]);
     if (length > longest) person.notes.push(`${label}最多 ${longest} 個字，這裡有 ${length} 個，請改短。`);
   }

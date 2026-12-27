@@ -19,16 +19,34 @@
 import { checkSecrets, isSignedIn, isTooNoisy, readSessions, wasSignedOut } from '../core/admin-auth.mjs';
 import { describeError } from '../core/agent.mjs';
 import { isWorkingKey } from '../core/keys.mjs';
+import { forConnection } from '../core/spaces.mjs';
 import { handleKit } from '../mcp/kit.mjs';
 import { handleMcp } from '../mcp/server.mjs';
 import { handleAdmin } from './admin.mjs';
 import { handleAgent } from './agent.mjs';
 import { json, plain, readToken, withPublicHeaders } from './respond.mjs';
 
+const agentPath = (path) => path === '/mcp' || path.startsWith('/agent/');
+
+async function agentRequest(options, request, url) {
+  try {
+    // One-time codes are resolved after the body is parsed by connect().
+    const token = readToken(request);
+    const ctx = url.pathname === '/agent/v1/connect' ? options.ctx : await forConnection(options.ctx, 'hash', token);
+    if (options.mode === 'public' && await isNoisyStranger({ ...options, ctx }, request)) {
+      return json({ error: TOO_NOISY, next_steps: TOO_NOISY.fix }, 429, { 'retry-after': '60' });
+    }
+    if (url.pathname === '/mcp') return await handleMcp(ctx, request, url, options.mode);
+    return await handleAgent(ctx, request, url);
+  } catch (error) {
+    const { status, body } = describeError(error);
+    return json(body, status);
+  }
+}
+
 async function route(options, request, url) {
-  if (url.pathname.startsWith('/agent/')) return handleAgent(options.ctx, request, url);
+  if (agentPath(url.pathname)) return agentRequest(options, request, url);
   if (url.pathname.startsWith('/api/')) return handleAdmin(options, request, url);
-  if (url.pathname === '/mcp') return handleMcp(options.ctx, request, url, options.mode);
   if (url.pathname.startsWith('/kit/')) return handleKit(options.readKit, request, url);
   return null;
 }
@@ -66,8 +84,6 @@ function refusePlainHttp(request, url) {
 async function answerPublic(options, request, url) {
   if (url.host !== options.publicHost) return plain(403, 'This address is not served here.');
   if (url.protocol !== 'https:' && !LOOPBACK.test(url.host)) return refusePlainHttp(request, url);
-  const isForAgents = url.pathname === '/mcp' || url.pathname.startsWith('/agent/');
-  if (isForAgents && await isNoisyStranger(options, request)) return json({ error: TOO_NOISY, next_steps: TOO_NOISY.fix }, 429, { 'retry-after': '60' });
   return await route(options, request, url) ?? (mayBeFile(request, url) ? null : plain(404, '找不到這個頁面。'));
 }
 

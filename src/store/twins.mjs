@@ -9,14 +9,14 @@
 //      { op: 'drop', kind, name }      a table or an index goes
 //      { op: 'name', name }            an index that came with the second set gets the name it has in the first
 // leftovers()                          the last three, for all that is left of a second set: [{ owner: the table, ...op }]
-import { DDL, SAVED, TABLES } from './schema.mjs';
+import { DATA_DDL, SAVED, TABLES } from './schema.mjs';
 
 const NEXT = 'next_';
 const LAST = 'last_';
 const SETTINGS = 'settings';
 const CREATE = /^CREATE (TABLE|INDEX|UNIQUE INDEX|TRIGGER) IF NOT EXISTS (\w+)(?:(?: BEFORE UPDATE)? ON (\w+))?/;
 
-const parts = DDL.flatMap((sql) => {
+const parts = DATA_DDL.flatMap((sql) => {
   const [, kind, name, table = name] = CREATE.exec(sql) ?? [];
   return kind && SAVED.includes(table) ? [{ sql, kind, name, table }] : [];
 });
@@ -39,11 +39,16 @@ export const TWINS = {
   name: ({ name }) => [...ofKind('INDEX').filter((part) => part.name === name).map(({ sql }) => sql), `DROP INDEX IF EXISTS ${NEXT}${name}`],
 };
 
-export const LEFT = {
-  sql: `SELECT type, name, tbl_name AS owner FROM sqlite_master WHERE type IN ('table', 'index') AND sql IS NOT NULL
-    AND (substr(name, 1, 5) IN ('${NEXT}', '${LAST}') OR substr(tbl_name, 1, 5) IN ('${NEXT}', '${LAST}'))`,
-  params: [],
-};
+// SQLite keeps the name of the old index when renaming its table. Look at both names.
+export function leftIn(prefix) {
+  const start = prefix.length + 1;
+  return {
+    sql: `SELECT type, substr(name, ${start}) AS name, substr(tbl_name, ${start}) AS owner
+      FROM sqlite_master WHERE type IN ('table', 'index') AND sql IS NOT NULL
+      AND (name GLOB ? OR name GLOB ? OR tbl_name GLOB ? OR tbl_name GLOB ?)`,
+    params: [NEXT, LAST, NEXT, LAST].map((part) => prefix + part + '*'),
+  };
+}
 
 // Without its indexes a table is shortened in no time. A name is free only once the table that had it is gone.
 export function clearing(rows) {

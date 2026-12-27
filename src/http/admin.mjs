@@ -47,6 +47,8 @@ import { worldDecisions, worldReport } from '../core/world-report.mjs';
 import { buildRecipes } from '../recipes.mjs';
 import { listTemplates } from '../templates/index.mjs';
 import { MAX_REQUEST, json, matchRoute, readBody, readBytes, streamed } from './respond.mjs';
+import { sessionFor } from '../core/exploration.mjs';
+import { SPACE_ROUTES, adminSpace, globalRoute } from './spaces.mjs';
 import { answerUnlessKnown } from './unchanged.mjs';
 
 const MOST = 200; // rows on one page
@@ -70,10 +72,12 @@ const thenWorld = (command) => async ({ ctx, params: [id], body }) => {
   return { ...outcome, ...(await worldDetail(ctx, id)) };
 };
 
-// The only two answers that ever hold a key or a code. visit names the first daily visit, so that a text pasted twice counts once.
-const withRecipes = (ctx, origin, { key, secret, code }) => ({
-  key, secret, code, recipes: buildRecipes({ origin, key: secret, code, scope: key.scope, limit: key.step_limit, visit: newId(ctx, 'visit') }),
-});
+// A renewed timed connection keeps the original clock, including in every copyable recipe.
+async function withRecipes(ctx, origin, { key, secret, code }) {
+  const session = key.id.startsWith('timed_') ? await sessionFor(ctx, key.id) : null;
+  const recipes = buildRecipes({ origin, key: secret, code, scope: key.scope, limit: key.step_limit, visit: newId(ctx, 'visit'), session });
+  return { key, secret, code, recipes, ...(session && { session }) };
+}
 
 const newWorld = async ({ ctx, body }) => worldDetail(ctx, (await createWorld(ctx, body)).world_id);
 
@@ -106,6 +110,7 @@ async function aboutBackups({ ctx, limits }) {
 }
 
 export const ADMIN_ROUTES = [
+  ...SPACE_ROUTES,
   ['GET', '/api/admin/session', describeSession],
   ['POST', '/api/admin/setup', signInCommand(setUp)],
   ['POST', '/api/admin/login', signInCommand(signIn)],
@@ -251,30 +256,33 @@ async function readContent(request, path, limits) {
   const asItIs = isPassword || FILE_ROUTES.includes(path);
   const body = await readBody(request, { limit: largestBody(path, limits), asItIs, around: path === IMPORT ? aroundFile : undefined });
   if (!isPassword) keepKeysOutOfContent(body);
-  if (!asItIs) refuseGarbled(body);
+  // The paste handlers check the answer after finding it in the text, which may also hold other answers or examples.
+  if (!asItIs) refuseGarbled(path.endsWith('/paste') ? { ...body, text: undefined } : body);
   return body;
 }
 
 // Never answered with "nothing new": a whole backup, and the copies, which come and go without a change to the data.
-const READ_AFRESH = /\/(?:export|copies)$/;
+const READ_AFRESH = /\/(?:export|copies)$|^\/api\/(?:space-people|explorations)\b/;
 
 function describeError(error) {
   const known = error instanceof AuthError ? error : readable(error);
   return json({ error: { code: known.code, message: known.zh, ...known.shown } }, known.status);
 }
 
-export async function handleAdmin({ ctx, auth, isAdmin, wasSignedOut, clientAddress, readGlossary, readGuide, limits = ONLINE }, request, url) {
+export async function handleAdmin({ ctx: root, auth, isAdmin, wasSignedOut, clientAddress, readGlossary, readGuide, limits = ONLINE }, request, url) {
   const isOpen = OPEN_ROUTES.includes(`${request.method} ${url.pathname}`);
   try {
     await guard(request, url, { auth, isAdmin, wasSignedOut, isOpen });
     const { handler, params } = matchRoute(ADMIN_ROUTES, request.method, url.pathname);
     const body = request.method === 'GET' ? {} : await readContent(request, url.pathname, limits);
-    if (!isOpen) {
+    const { ctx, daily } = await adminSpace(root, request, url.pathname);
+    const scoped = !globalRoute(url.pathname);
+    if (scoped) {
       await returnExpiredTasks(ctx);
       await pauseWhenUnattended(ctx);
     }
-    const work = () => handler({ ctx, auth, isAdmin, request, address: clientAddress?.(request), params, body, query: url.searchParams, origin: url.origin, readGlossary, readGuide, limits });
-    if (request.method === 'GET' && !isOpen && !READ_AFRESH.test(url.pathname)) return await answerUnlessKnown(ctx, request, work);
+    const work = () => handler({ ctx, daily, auth, isAdmin, request, address: clientAddress?.(request), params, body, query: url.searchParams, origin: url.origin, readGlossary, readGuide, limits });
+    if (request.method === 'GET' && scoped && !READ_AFRESH.test(url.pathname)) return await answerUnlessKnown(ctx, request, work);
     const answer = await work();
     return answer instanceof Response ? answer : json(answer);
   } catch (error) {

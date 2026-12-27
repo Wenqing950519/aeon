@@ -3,6 +3,7 @@ import { avatar, button } from '../components.mjs';
 import { icon } from '../icons.mjs';
 import { confirmAction } from '../overlay.mjs';
 import { h, timeAgo } from '../ui.mjs';
+import { exploreButton } from './exploration.mjs';
 import { canTake, lifeLink, lifeTitle } from './life-controls.mjs';
 import { addResident } from './resident-form.mjs';
 import { startExploration } from './life-start.mjs';
@@ -10,10 +11,10 @@ import { startExploration } from './life-start.mjs';
 const TEXT = {
   label: '接下來',
   first: '第一次來？三步就看得到結果',
-  steps: ['加一位居民', '讓 AI 幫他選一件事', '看他選了什麼'],
+  steps: ['加入居民', '讓 AI 幫他選一件事', '看他選了什麼'],
   done: '完成',
   add: '加一位居民',
-  addFirst: '先加一位居民', addNote: '取個名字就可以。個性可以留白，之後再補。',
+  addFirst: '先把居民加入紀元一', addNote: '貼上名單或讀取檔案，核對後再加入。只想試一位，取個名字就可以。',
   choose: (name) => `讓 AI 幫${name}選一件事`, chooseNote: '用你平常的聊天 AI 就行：複製一段話貼過去，再把回答貼回來，不用另外設定。', begin: '開始',
   nobody: '還沒有居民', somebody: '居民都在等你的 AI', invite: '讓 AI 替他們選一件想做的事。選了什麼、為什麼，都會留在這裡。',
   chooseAny: '讓 AI 幫居民選', choice: '看這次的選擇', unclear: '這一步沒有得到結果，原來的問題還留著。',
@@ -29,7 +30,10 @@ async function showDemo(ctx, node) {
 }
 
 const demoButton = (ctx) => button(TEXT.demo, { onclick: (node) => showDemo(ctx, node) });
-const addButton = (ctx) => button(TEXT.add, { icon: 'add', variant: 'primary', onclick: () => addResident(ctx) });
+const addButtons = (ctx) => [
+  button('匯入居民', { icon: 'upload', variant: 'primary', href: '#/residents?import=1' }),
+  button(TEXT.add, { icon: 'add', onclick: () => addResident(ctx) }),
+];
 const chooseButton = (ctx, label, id) => button(label, { icon: 'start', variant: 'primary', onclick: () => startExploration(ctx, id) });
 
 function stepList(now) {
@@ -44,7 +48,7 @@ function path(ctx, { residents: { latest: [someone] }, has_demo: hasDemo }) {
     steps: stepList(someone ? 1 : 0),
     title: someone ? TEXT.choose(someone.name) : TEXT.addFirst,
     note: someone ? TEXT.chooseNote : TEXT.addNote,
-    actions: [someone ? chooseButton(ctx, TEXT.begin, someone.resident_id) : addButton(ctx), !hasDemo && demoButton(ctx), h('a.link', { href: '#/guide' }, TEXT.guide)],
+    actions: [someone ? chooseButton(ctx, TEXT.begin, someone.resident_id) : addButtons(ctx), !hasDemo && demoButton(ctx), h('a.link', { href: '#/guide' }, TEXT.guide)],
   };
 }
 
@@ -58,10 +62,18 @@ function latestChoice(ctx, row, only) {
   };
 }
 
+export const firstGroup = (data) => !data.begun && !data.has_demo && data.residents.total > 1;
+
 function story(ctx, data) {
   const { begun, residents: { total, latest } } = data;
+  if (firstGroup(data)) return {
+    kicker: '紀元一 · 創世紀',
+    title: `讓 ${total} 位居民自己探索`,
+    note: '選居民和時間，把接入說明交給 AI。居民可以自己找資料、邀請合作或休息，不必先給任務。',
+    actions: [exploreButton(ctx), h('a.link', { href: '#/residents' }, '查看居民')],
+  };
   if (!begun) return path(ctx, data);
-  if (!total) return { title: TEXT.nobody, note: TEXT.addNote, actions: [addButton(ctx)] };
+  if (!total) return { title: TEXT.nobody, note: TEXT.addNote, actions: addButtons(ctx) };
   const only = total === 1 ? latest[0].resident_id : undefined;
   const chosen = latest.find((row) => row.last);
   if (chosen) return latestChoice(ctx, chosen, only);

@@ -1,5 +1,6 @@
 // The admin API client. Every failure becomes an ApiError whose message can be shown as it is.
 import { isOwnComputer } from './address.mjs';
+import { spaceId } from './space.mjs';
 
 const UNREACHABLE = `連不上紀元。${isOwnComputer(location.hostname) ? '請確認紀元的程式還開著' : '請確認網路有通'}，畫面會自動重新連線。`;
 const UNREADABLE = '紀元回了看不懂的內容。請重新整理頁面再試一次。';
@@ -58,7 +59,9 @@ async function request(method, path, { body, signal, asFile, isAgain } = {}) {
   const known = method === 'GET' ? answers.get(path) : null;
   let response;
   try {
-    response = await fetch(path, { method, signal, ...messageOf(method, known, body) });
+    const message = messageOf(method, known, body);
+    message.headers['x-aeon-space'] = spaceId;
+    response = await fetch(path, { method, signal, cache: 'no-store', ...message });
   } catch (cause) {
     if (isAbort(cause)) throw cause;
     throw new ApiError('unreachable', UNREACHABLE, { cause });

@@ -4,6 +4,8 @@ import { pauseWhenUnattended, raiseAlert } from './alerts.mjs';
 import { canonical, sameValue } from './canonical.mjs';
 import { applyAction, applyRuling, leaseUntil, requireRunning } from './engine.mjs';
 import { AeonError, readable } from './errors.mjs';
+import { sessionFor } from './exploration.mjs';
+import { dailySpace } from './spaces.mjs';
 import { GUIDE } from './guide.mjs';
 import { isObject, readFlag, readInteger, readObject, readText, refuseGarbled } from './input.mjs';
 import { authenticate, connect, isLifeKey, keepKeysOutOfContent, keyCovers } from './keys.mjs';
@@ -371,22 +373,39 @@ const OPERATIONS = { status, next, act: goingOn(act), report: goingOn(report), l
 // What an AI calls to be given something to do.
 const ASKING = ['next', 'life_next'];
 
+// Never let a second read of the clock turn a committed result (or a spent code) into a failed response.
+async function withClock(ctx, id, answer) {
+  if (id?.startsWith('timed_')) {
+    try {
+      answer.body.exploration = await sessionFor(ctx.space ? ctx : await dailySpace(ctx), id);
+    } catch {
+      answer.body.exploration = { id, status: 'unavailable', remaining_seconds: 0 };
+    }
+  }
+  return answer;
+}
+
 // Returns { status, body }. `client` is the transport's own label (for HTTP, the User-Agent). It does not replace a name
 // the tool gave itself, which a request without a body has no place for. The guide and connect need no key.
 export async function invoke(ctx, operation, { token, client = null, input = {} }) {
+  let id;
   try {
     if (operation === 'guide') return { status: 200, body: await guide() };
     if (!isObject(input)) throw new AeonError('invalid_json');
     keepKeysOutOfContent(input);
     refuseGarbled(input);
     const [named, label] = [typeof input.client === 'string' && input.client.trim() ? input.client : null, client].map((name) => name?.slice(0, 80) ?? null);
-    if (operation === 'connect') return { status: 200, body: await connect(ctx, input, named ?? label) };
+    if (operation === 'connect') {
+      const body = await connect(ctx, input, named ?? label);
+      return withClock(ctx, body.id, { status: 200, body });
+    }
     const key = await authenticate(ctx, token, named, readText(input, 'model', { max: 80, fallback: null }), label);
+    id = key.id;
     if (ASKING.includes(operation)) await noteVisit(ctx, key, { asks: true });
     await pauseWhenUnattended(ctx);
     await returnExpiredTasks(ctx);
-    return { status: 200, body: await OPERATIONS[operation](ctx, key, input) };
+    return withClock(ctx, id, { status: 200, body: await OPERATIONS[operation](ctx, key, input) });
   } catch (error) {
-    return describeError(error);
+    return withClock(ctx, id, describeError(error));
   }
 }

@@ -2,7 +2,7 @@
 
 .shell {
   display: grid;
-  grid-template: var(--topbar) minmax(0, 1fr) / var(--sidebar) minmax(0, 1fr);
+  grid-template: var(--topbar) auto minmax(0, 1fr) / var(--sidebar) minmax(0, 1fr);
   height: 100%;
 }
 
@@ -41,7 +41,30 @@ img.on-dark, [data-theme="dark"] img.on-light { display: none; }
   .system-state:not(.is-offline) .sync-time { display: none; }
 }
 
-.sidebar { padding: var(--s3) var(--s2) var(--s4) var(--s3); overflow: auto; scrollbar-width: thin; }
+/* Space controls stay in view even when the navigation scrolls. */
+.space-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+  padding: var(--s3) var(--s2) var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+.space-tools .btn { justify-content: flex-start; padding-inline: 10px; }
+.space-tools .space-current { font-weight: 600; justify-content: space-between; }
+.space-current svg { transform: rotate(90deg); flex: none; margin: 0; }
+.space-tools .space-current:has(.study-label) { height: 50px; }
+.study-label { display: grid; min-width: 0; text-align: left; }
+.study-label .tiny { font-weight: 400; }
+.space-row { display: flex; gap: var(--s1); align-items: center; padding: var(--s1); border-radius: var(--radius-s); }
+.space-row[aria-current] { background: var(--hover); box-shadow: inset 3px 0 var(--ink); }
+.space-row .btn { padding-inline: var(--s2); }
+.space-name { display: grid; flex: 1; min-width: 0; padding: var(--s2); overflow-wrap: anywhere; }
+a.space-name:hover { background: var(--hover); }
+a.space-name strong { text-decoration: underline; text-underline-offset: 3px; }
+.space-blocked { height: 100%; overflow: auto; padding: var(--s4); overflow-wrap: anywhere; }
+.space-blocked .empty { grid-template-columns: minmax(0, 1fr); }
+
+.sidebar { grid-area: 3 / 1; padding: var(--s3) var(--s2) var(--s4) var(--s3); overflow: auto; scrollbar-width: thin; }
 .nav { display: grid; gap: 2px; }
 .nav .starts-group { margin-top: var(--s4); }
 
@@ -65,6 +88,7 @@ img.on-dark, [data-theme="dark"] img.on-light { display: none; }
 
 /* The page sits on one sheet. It scrolls only when a window is smaller than the design size. */
 .sheet {
+  grid-area: 2 / 2 / -1 / -1;
   overflow: auto;
   background: var(--surface);
   border-left: 1px solid var(--line);
@@ -84,6 +108,9 @@ img.on-dark, [data-theme="dark"] img.on-light { display: none; }
 
 @media (max-width: 960px) {
   :root { --sidebar: 56px; }
+  .space-tools { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: var(--s1) var(--s2); }
+  .space-tools .btn { height: 38px; }
+  .sheet { grid-row-start: 3; }
   .brand { width: auto; }
   .nav a { justify-content: center; padding: 0; }
   .nav a span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -92,7 +119,7 @@ img.on-dark, [data-theme="dark"] img.on-light { display: none; }
 }
 
 @media (max-width: 700px) {
-  .shell { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .shell { grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr); }
   .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: var(--s1); padding: var(--s2); }
   .brand { max-width: 125px; }
   .brand img { height: 21px; }
@@ -106,7 +133,7 @@ img.on-dark, [data-theme="dark"] img.on-light { display: none; }
   .nav a span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
   .nav a[aria-current]::before { inset: auto 0 0; width: 100%; height: 2px; }
   .nav svg { display: none; }
-  .sheet { border-left: 0; }
+  .sheet { grid-area: 4 / 1; border-left: 0; }
   .page { gap: var(--s3); padding: var(--s3); min-height: 0; }
   .page-head { gap: var(--s2); }
   .page-actions .btn { padding-inline: var(--s2); }

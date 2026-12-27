@@ -2,7 +2,8 @@
 import { DatabaseSync, backup } from 'node:sqlite';
 import { ADDED, ConflictError, DDL, DoubleError, FILL, SHAPE, StorageError, typeOf } from './schema.mjs';
 import { WRITE, countRows, countsBy, decodeRow, readCounts, selectRows, takeRows } from './sql.mjs';
-import { LEFT, TWINS, clearing } from './twins.mjs';
+import { directory } from './spaces.mjs';
+import { TWINS, clearing } from './twins.mjs';
 
 // What SQLite says when it is not about the data but about the place it is in. The last eight bits name the kind.
 const REASONS = { 5: 'in_use', 6: 'in_use', 8: 'no_access', 10: 'no_access', 11: 'damaged', 13: 'full', 14: 'no_access', 26: 'damaged' };
@@ -56,21 +57,9 @@ export function openSqliteStore(path, { beforeUpdate } = {}) {
     return cache.get(sql);
   };
   const all = ({ sql, params }) => explaining(() => prepare(sql).all(...params));
-  const count = (table, where) => all(countRows(table, where))[0].n;
-
-  function apply(operation) {
-    if (operation.op === 'require') {
-      if (count(operation.table, operation.where) !== operation.count) throw new ConflictError(`${operation.table} no longer matches what this command read`);
-      return;
-    }
-    if (TWINS[operation.op]) {
-      for (const sql of TWINS[operation.op](operation)) db.exec(sql);
-      return;
-    }
-    const { sql, params } = WRITE[operation.op](operation);
-    const { changes } = prepare(sql).run(...params);
-    if (operation.expect !== undefined && changes !== operation.expect) throw new ConflictError(`${operation.table} changed underneath this command`);
-  }
+  const batch = (queries) => inOneStep(() => {
+    for (const { sql, params } of queries) db.prepare(sql).run(...params);
+  });
 
   function inOneStep(work) {
     try {
@@ -81,11 +70,34 @@ export function openSqliteStore(path, { beforeUpdate } = {}) {
       // On a full disk SQLite takes everything back by itself.
       if (db.isTransaction) db.exec('ROLLBACK');
       if (/UNIQUE constraint failed/.test(error.message)) throw new DoubleError(error.message, { cause: error });
+      if (/CHECK constraint failed: commit_guard/.test(error.message)) throw new ConflictError(error.message, { cause: error });
       throw explained(error);
     }
   }
 
-  return {
+  return directory(all, batch, (scope) => records(db, prepare, inOneStep, scope));
+}
+
+function records(db, cached, inOneStep, scope) {
+  const prepare = (sql) => cached(scope.sql(sql));
+  const all = ({ sql, params }) => explaining(() => prepare(sql).all(...params));
+  const count = (table, where) => all(countRows(table, where))[0].n;
+
+  function apply(operation) {
+    if (operation.op === 'require') {
+      if (count(operation.table, operation.where) !== operation.count) throw new ConflictError(`${operation.table} no longer matches what this command read`);
+      return;
+    }
+    if (TWINS[operation.op]) {
+      for (const sql of TWINS[operation.op](operation)) db.exec(scope.sql(sql));
+      return;
+    }
+    const { sql, params } = WRITE[operation.op](operation);
+    const { changes } = prepare(sql).run(...params);
+    if (operation.expect !== undefined && changes !== operation.expect) throw new ConflictError(`${operation.table} changed underneath this command`);
+  }
+
+  const store = {
     async get(table, where) {
       return decodeRow(table, all(selectRows(table, { where, limit: 1 }))[0]);
     },
@@ -108,9 +120,17 @@ export function openSqliteStore(path, { beforeUpdate } = {}) {
       }
     },
     async commit(operations) {
-      inOneStep(() => operations.forEach(apply));
+      inOneStep(() => {
+        for (const { sql, params } of scope.before) cached(sql).run(...params);
+        operations.forEach(apply);
+      });
     },
-    leftovers: async () => clearing(all(LEFT)),
+    leftovers: async () => clearing(all(scope.left)),
+    close() {},
+  };
+  if (scope.before.length) return store;
+  return {
+    ...store,
     // Only this driver: a complete copy in one file, made while everything goes on.
     copyTo: (file) => backup(db, file),
     // Like commit(), after the rows of such a file took the place of the present ones. rows: [{ table, where }]

@@ -9,8 +9,8 @@ import { MAX_SEATS } from '../templates/shape.mjs';
 const DISTRICT_LIMIT = 200;
 const key = 'district_parallelism';
 // The limit is for connected AIs. A person who carries answers by hand needs no slot, and takes none from them.
-const running = (at) => ({ enabled: true, lease_until: { gt: at }, owner: { ne: BY_HAND.id } });
-export const takesSlot = ({ enabled, lease_until: until, owner }, at) => enabled && until > at && owner !== BY_HAND.id;
+const running = (at) => ({ lease_until: { gt: at }, owner: { ne: BY_HAND.id } });
+export const takesSlot = ({ lease_until: until, owner }, at) => until > at && owner !== BY_HAND.id;
 
 // For a backup. An installation from before there was a limit has neither a setting nor such an entry in the log.
 export const DISTRICT_KIND = 'district_parallelism_changed';

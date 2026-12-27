@@ -63,10 +63,14 @@ async function visiblePosts(store, people, viewer) {
 // Whoever stopped taking part neither reads the board nor shows anything on it, also when a person chooses for them.
 export const isOnBoard = ({ enabled, social }) => Boolean(enabled && social);
 
-export async function districtBoard(store, life) {
+export async function districtBoard(store, life, exploration) {
   if (!isOnBoard(life)) return [];
   const { demo } = await store.get('residents', { id: life.resident_id });
   const people = await members(store, demo);
+  if (exploration) {
+    const allowed = new Set(exploration.resident_ids);
+    for (const id of people.keys()) if (!allowed.has(id)) people.delete(id);
+  }
   if (!people.has(life.resident_id)) return [];
   const posts = await visiblePosts(store, people, life.resident_id);
   const contacts = life.last?.growth?.contacts ?? [];

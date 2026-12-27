@@ -1,15 +1,16 @@
 // The /mcp endpoint: one JSON-RPC message in, one JSON answer out, no session and no stream.
 import { describeError, invoke } from '../core/agent.mjs';
 import { sha256 } from '../core/canonical.mjs';
-import { DAILY_GUIDE } from '../core/guide.mjs';
+import { sessionFor } from '../core/exploration.mjs';
 import { isObject } from '../core/input.mjs';
 import { authenticate, isLifeKey } from '../core/keys.mjs';
 import { json, readBody, readToken } from '../http/respond.mjs';
+import { lifeGuide } from './discovery.mjs';
 import {
   INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, PARSE_ERROR, ProtocolError,
   discoverResult, idOf, initializeResult, modernResult, readMessage,
 } from './protocol.mjs';
-import { INSTRUCTIONS, LIFE_TOOLS, TOOLS, operationOf } from './tools.mjs';
+import { INSTRUCTIONS, TOOLS, lifeTools, operationOf } from './tools.mjs';
 import { guideForTools, inToolWords, submitWithTool } from './wording.mjs';
 
 const CACHE = { ttlMs: 300_000, cacheScope: 'private' };
@@ -58,7 +59,12 @@ const toolResult = (content, text, isError) => ({ content: [{ type: 'text', text
 
 async function readGuide(ctx, { token, client }) {
   const key = await checkKey(ctx, token, client);
-  if (isLifeKey(key)) return toolResult({ guide: DAILY_GUIDE, next_steps: 'Call life_next.' }, DAILY_GUIDE, false);
+  if (isLifeKey(key)) {
+    const exploration = await sessionFor(ctx, key.id);
+    const next_steps = exploration ? 'Check aeon_status and the shared clock before taking work.' : 'Call life_next.';
+    const guide = lifeGuide(exploration);
+    return toolResult({ guide, next_steps, ...(exploration && { exploration }) }, guide, false);
+  }
   const { body } = await invoke(ctx, 'guide', { token });
   const guide = guideForTools(body.guide, TOOLS);
   return toolResult({ guide, next_steps: inToolWords(body.next_steps) }, guide, false);
@@ -79,9 +85,9 @@ async function callTool(ctx, { message: { params }, token, client }) {
   return toolResult(content, `Refused (${code}): ${message} ${fix}`, true);
 }
 
-function listTools({ message: { params }, daily }) {
+function listTools({ message: { params }, daily, session }) {
   if (params.cursor !== undefined) throw new ProtocolError(INVALID_PARAMS, 'Unknown cursor: the list has a single page.');
-  return { tools: daily ? LIFE_TOOLS : TOOLS };
+  return { tools: daily ? lifeTools(session) : TOOLS };
 }
 
 const LEGACY_METHODS = new Map([
@@ -91,18 +97,20 @@ const LEGACY_METHODS = new Map([
 ]);
 
 const MODERN_METHODS = new Map([
-  ['server/discover', ({ instructions }) => ({ ...discoverResult(instructions), ...CACHE })],
+  ['server/discover', ({ instructions, session }) => ({ ...discoverResult(instructions), ...(!session && CACHE) })],
   ['tools/list', (call) => ({ ...listTools(call), ...CACHE })],
 ]);
 
 async function answer(ctx, call) {
   const { message, token, client } = call;
   if (message.method === 'tools/call' && !message.notification) return callTool(ctx, call);
-  const daily = isLifeKey(await checkKey(ctx, token, client));
+  const key = await checkKey(ctx, token, client);
+  const daily = isLifeKey(key);
   if (message.notification) return null;
   const method = (message.legacy ? LEGACY_METHODS : MODERN_METHODS).get(message.method);
   if (!method) throw new ProtocolError(METHOD_NOT_FOUND, `Method not found: ${message.method}`, { status: message.legacy ? 200 : 404 });
-  return method({ ...call, daily, instructions: daily ? DAILY_GUIDE : INSTRUCTIONS });
+  const session = daily && message.method !== 'ping' ? await sessionFor(ctx, key.id) : null;
+  return method({ ...call, daily, session, instructions: daily ? lifeGuide(session) : INSTRUCTIONS });
 }
 
 // On a person's own computer, only a page AEON itself served may call it: any website open in the

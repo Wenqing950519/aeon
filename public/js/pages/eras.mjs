@@ -1,10 +1,11 @@
-// The lists of residents: 紀元一, where people live, and the ones kept for experiments.
+// Batch operations and the older lists kept for experiments.
 import { button, emptyState, pageFrame } from '../components.mjs';
 import { menuButton, openDrawer, runAction } from '../overlay.mjs';
+import { isResearch } from '../space.mjs';
 import { fill, h } from '../ui.mjs';
 import { addPeople, editEra, exportPeople, extract, newEra } from './era-forms.mjs';
 
-const types = { living: '平常活動的居民', profiles: '實驗用，有名字和個性', blank: '實驗用，只有編號' };
+const types = { profiles: '有名字和個性', blank: '只有編號' };
 const tally = (people) => `${people.length} 位`;
 const selected = (era, state) => era.members.filter(({ id }) => state.ids.has(id));
 
@@ -53,31 +54,30 @@ function roster(ctx, era, state) {
       emptyState({ title: '名單還是空的', text: '加入居民之後，就能選他們進世界。', action: button(addLabel(era), { variant: 'primary', onclick: () => addPeople(ctx, era) }) })));
 }
 
-// With a single list there is nothing to switch between.
-function switcher(ctx, path, eras, active) {
-  if (eras.length < 2) return null;
-  const open = () => openDrawer({
-    title: '切換紀元', width: 420,
+function openLists(ctx, path, eras, active) {
+  return openDrawer({
+    title: '切換名單', width: 420,
     body: ({ close }) => h('div.stack', null,
-      h('p.soft.small', null, '紀元一是平常活動的居民。其他名單只給實驗用，放進世界的都是副本。'),
+      h('p.soft.small', null, '從實驗用名單選的居民，會以副本進入世界。'),
       eras.map((era) => h('button.era-choice', { type: 'button', 'aria-current': era.id === active.id ? 'true' : null,
         onclick: () => { close(); ctx.go(path, era.kind === 'living' ? {} : { era: era.id }); } },
-      h('span', null, h('strong', null, era.name), h('small.soft', null, types[era.kind])), `${era.count} 位`))),
-    foot: ({ close }) => button('新增紀元', { variant: 'primary', icon: 'add', onclick: () => { close(); newEra(ctx, path); } }),
+      h('span', null, h('strong', null, era.kind === 'living' ? '本紀元居民' : era.name),
+        types[era.kind] && h('small.soft', null, types[era.kind])), `${era.count} 位`))),
+    foot: ({ close }) => button('新增名單', { variant: 'primary', icon: 'add', onclick: () => { close(); newEra(ctx, path); } }),
   });
-  return button([h('span.clip', null, active.name), ' ▾'], { title: '切換紀元', small: true, onclick: open });
 }
 
 const addLabel = (era) => (era.kind === 'blank' ? '增加空白居民' : '貼上名單');
 
 function library(ctx, path, eras, era, state) {
   return pageFrame({
-    title: path === '/overview' ? '居民近況' : '居民', aside: switcher(ctx, path, eras, era),
+    title: '實驗用名單', aside: button('切換名單', { small: true, onclick: () => openLists(ctx, path, eras, era) }),
     actions: [button(addLabel(era), { icon: 'add', variant: era.count ? 'primary' : undefined, onclick: () => addPeople(ctx, era) }),
       menuButton('更多', [
         { label: '重新命名', icon: 'edit', run: () => editEra(ctx, path, era) }, { label: '刪除這份名單', icon: 'close', run: () => editEra(ctx, path, era, true) },
       ])],
-    body: h('div.era-page.stack', null, h('p.soft', null, '這是實驗用的名單，他們平常不會自己活動。選幾位放進世界，進去的是副本，不會影響這份名單。'), roster(ctx, era, state)),
+    body: h('div.era-page.stack', null, h('h2.era-title', null, era.name),
+      h('p.soft', null, '選幾位放進世界，進去的是副本。'), roster(ctx, era, state)),
   });
 }
 
@@ -93,12 +93,16 @@ export function eraPage(ctx, path, load, draw) {
     },
     draw: ({ eras, active, data }) => {
       if (!data) return library(ctx, path, eras, active, state);
-      const controls = [button('貼上名單', { onclick: () => addPeople(ctx, active) })];
-      if (path === '/residents') controls.push(menuButton('更多', [
+      if (ctx.query.import) {
+        ctx.setQuery({ import: null });
+        addPeople(ctx, active);
+      }
+      const controls = [!isResearch && button('貼上名單', { onclick: () => addPeople(ctx, active) }), menuButton('更多', [
         active.count > 0 && { label: '一次選多位', icon: 'resident', run: (node) => runAction(node, () => openBatches(ctx, active, state)) },
+        eras.length > 1 && { label: '查看實驗用名單', icon: 'activity', run: () => openLists(ctx, path, eras, active) },
         { label: '新增實驗用的名單', icon: 'add', run: () => newEra(ctx, path) },
-      ]));
-      return draw({ ...data, switcher: switcher(ctx, path, eras, active), controls });
+      ])].filter(Boolean);
+      return draw({ ...data, active, controls });
     },
   });
 }
