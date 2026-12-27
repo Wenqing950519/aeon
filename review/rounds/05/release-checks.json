@@ -1,0 +1,137 @@
+[
+  {
+    "path": "/?space=daily",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/?space=legacy",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/app.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/space.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/space-picker.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/home-cover.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/exploration-form.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/exploration.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/exploration-report.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/css/pages/exploration.css",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/kit/AGENTS.md",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/kit/runner.py",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/api/explorations",
+    "status": 401,
+    "ok": true
+  },
+  {
+    "path": "/api/spaces",
+    "status": 401,
+    "ok": true
+  },
+  {
+    "path": "/api/library",
+    "status": 401,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/library.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/library-reader.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/css/pages/library.css",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/exploration-brief.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/exploration-capability.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/life.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/index.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/exploration-trace.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/guide-places.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/pages/guide.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/js/activity.mjs",
+    "status": 200,
+    "ok": true
+  },
+  {
+    "path": "/kit/README.md",
+    "status": 200,
+    "ok": true
+  }
+]
