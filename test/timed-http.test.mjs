@@ -49,6 +49,26 @@ test('the prompt, connection, live clock and private report all belong to one da
   assert.ok(!JSON.stringify(result).includes(second.key));
 });
 
+test('the prompt gives every resident a separate AI, and says how to take turns', async (t) => {
+  const base = openBase(t);
+  const ids = await addResidents(base.ctx, 4);
+  const briefOf = async (resident_ids, options = {}) => {
+    const { session, code } = await base.must('POST', path, { resident_ids, minutes: 30, time_first: true, ...options });
+    await base.must('POST', path + '/' + session.id + '/stop');
+    return explorationBrief(session, code, ORIGIN);
+  };
+  const together = await briefOf(ids, { parallelism: 4, social: true });
+  for (const rule of ['每位居民都要由一個獨立的子代理陪同', '請勿在同一段對話裡輪流扮演多位居民', '4 位可以同時進行', '只透過紀元的邀請', '這段對話只陪一位居民', '"resident_id":"居民代號"']) {
+    assert.ok(together.includes(rule), rule);
+  }
+  const inTurn = await briefOf(ids, { parallelism: 2 });
+  assert.ok(inTurn.includes('同時最多 2 位，請輪流進行'));
+  assert.ok(inTurn.includes('本場沒有開放居民合作'));
+  const alone = await briefOf(ids.slice(0, 1));
+  assert.ok(!alone.includes('子代理'));
+  assert.ok(alone.includes(`"resident_id":"${ids[0]}"`));
+});
+
 test('time-first visits fund unconfigured residents and keep ordinary balances intact', async (t) => {
   const base = openBase(t);
   const resident_ids = await addResidents(base.ctx, 2);
