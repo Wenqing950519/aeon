@@ -308,7 +308,7 @@ HTTPS API 在 `/agent/v1/`，除了 `guide` 和 `connect` 之外都要帶 `Autho
 | 要做的事 | 依序呼叫 |
 |---|---|
 | 接上 | `connect`，之後用 `status` 看能做什麼、有幾件事在等 |
-| 任務 | `next` 領一件，`act` 交回合任務，`report` 交報告或裁決。手上已有未完成的任務時 `next` 回同一件，不做了用 `release` 還回去 |
+| 任務 | `next` 帶上自己的 `resident_id` 領一件，`act` 交回合任務，`report` 交報告或裁決。手上已有未完成的任務時 `next` 回同一件，不做了用 `release` 還回去 |
 | 居民的活動 | `life_next`、`life_prepare`、`life_commit`，離開用 `life_yield` |
 | 其他 | `lesson` 替居民提一條心得，`alert` 回報異常 |
 
@@ -324,7 +324,7 @@ MCP（`/mcp`）只列出這條連線用得到的工具，做的事和上表相�
 |---|---|
 | 替一位居民選下一件想做的事 | `/api/residents/:id/life/prompt`、`paste`、`leave` |
 | 一件任務 | `/api/tasks/:id/prompt`、`paste` |
-| 一個回合裡還在等的每一位，一次最多 12 位 | `/api/worlds/:id/prompt`、`paste` |
+| 一個回合裡還在等的居民，一段文字一位 | `/api/worlds/:id/prompt`、`paste` |
 
 貼回來的內容由 `find-answer.mjs` 從整段回答裡找出答案，之後的檢查與 AI 直接交回時相同。
 

@@ -160,7 +160,7 @@ async function record(tx, life, row, input, { payload_hash, scope }) {
     ...address(next), action_id: row.action_id, accepted: true, replayed: false, remaining: next.remaining,
     ...(result.discovery && { discovery: result.discovery }),
     at: tx.at, outcome: result.outcome, released: !next.owner, lesson,
-    next_steps: byHand ? 'Saved and released.' : next.owner ? 'Saved. Call life_next with the same request_id for the latest packet, or call life_yield.' : 'Rest recorded and released. Do not wake this resident until due.',
+    next_steps: byHand ? 'Saved and released.' : next.owner ? 'Saved. Call life_next with the same request_id for the latest packet, or call life_yield.' : 'Rest recorded and released. Stop here: you rest until due.',
   };
   const saved = {
     result, committed_at: tx.at, receipt, payload_hash, author: life.owner, generation: life.generation,

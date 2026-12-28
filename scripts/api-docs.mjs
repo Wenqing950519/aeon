@@ -174,8 +174,8 @@ const NOTES = {
   'POST /api/worlds/:id/finish': `結束，未完成的任務會取消。${WORLD_ANSWER}`,
   'POST /api/worlds/:id/demo-round': `示範代打（不是 AI）跑完目前這一回合：需要時先開回合，也會代替主持人，手動模式會一併結算。被 AI 領走的任務不會動，數量在 \`still_waiting\`。${WORLD_ANSWER}`,
   'POST /api/worlds/:id/host': `管理員當主持人。\`public\` 必填；\`private\` 用居民 id 當名稱；\`notes\` 是更新後的完整世界筆記；\`flags\` 是提醒清單。${WORLD_ANSWER}`,
-  'GET /api/worlds/:id/prompt': '這一回合還在等的居民，合成一段可以貼給任何聊天 AI 的文字，一次最多 12 位（內容太長時更少）。大家都知道的事只寫一次，只有本人知道的事寫在他自己那一段。`people` 是這段文字包含的居民，每一項都要和回答一起送回；每位各有一個名字，AI 會把它寫在那一位的 `for`；`left` 是這段之外還有幾位在等，`held` 是正由 AI 處理的有幾位。只剩一位時，內容和 `GET /api/tasks/:id/prompt` 相同；輪到主持人時 `kind` 是 `host`，內容是主持任務。沒有人在等時 `prompt` 是 null。',
-  'POST /api/worlds/:id/paste': '收下一份替好幾位居民決定的回答。`people` 寫明是哪幾件任務，並帶上取得文字時的那幾項數字（不確定是哪一段文字時不要帶）；`written_from` 和貼單一任務時相同，問的是整份回答。`text` 是貼上的整段文字，用居民代號當名稱，每位一項；採購任務每位是 `{ steps }`。`results` 逐位說明：`round` 是第幾回合，貼到較早那一回合的回答時不會算成這一回合的；`accepted` 收下了沒有、沒收下的原因在 `message`，那一位會繼續等，其他人照常收下。大家都到齊時照常結算。每位的決定各記一筆，並以 `together` 記下是一份回答替幾位決定的。同一份回答重送不會多算，`replayed` 是 true，其他內容和第一次收下時一樣。',
+  'GET /api/worlds/:id/prompt': '這一回合下一位還在等的居民，可以貼給任何聊天 AI 的文字。一段文字只有一位居民，請每位各用一個新的對話，才不會知道別人的事。內容和 `GET /api/tasks/:id/prompt` 相同。`people` 只有這一位，要和回答一起送回；`left` 是他之外還有幾位在等，`held` 是正由 AI 處理的有幾位；輪到主持人時 `kind` 是 `host`，內容是主持任務。沒有人在等時 `prompt` 是 null。',
+  'POST /api/worlds/:id/paste': '收下一位或好幾位居民的回答。各自在不同對話得到的回答，可以合成一份送來。`people` 寫明是哪幾件任務，並帶上取得文字時的那幾項數字（不確定是哪一段文字時不要帶）；`written_from` 和貼單一任務時相同，問的是整份回答。`text` 是貼上的整段文字，用居民代號當名稱，每位一項；採購任務每位是 `{ steps }`。`results` 逐位說明：`round` 是第幾回合，貼到較早那一回合的回答時不會算成這一回合的；`accepted` 收下了沒有、沒收下的原因在 `message`，那一位會繼續等，其他人照常收下。大家都到齊時照常結算。每位的決定各記一筆，並以 `together` 記下這一份裡有幾位。同一份回答重送不會多算，`replayed` 是 true，其他內容和第一次收下時一樣。',
   'GET /api/worlds/:id/report': '這個世界的結果，寫給沒有參與的人看。`parts` 依序是重點、每位居民、經過、心得和來源，每一段有 `lines`、`table` 或 `groups`；`text` 是同樣內容的純文字；`brief` 是交給 AI 寫成報告用的，最多 8000 字；`decisions` 是一共有幾個決定。還沒結束的世界會寫明是到目前為止的結果。12 位以下逐人列出經過，更多人只列每回合各做了什麼幾位，最多最後 60 回合。',
   'GET /api/worlds/:id/decisions': '每一個決定一列，給試算表用：第幾回合（採購是第幾步）、居民、做了什麼、結果、誰做的決定、自報的工具與模型、時間（台灣時間）。',
   'GET /api/worlds/:id/export': '匯出紀錄檔。整份回應存成檔案即可。',
@@ -223,14 +223,14 @@ const NOTES = {
   'GET /api/glossary': '名詞表的 Markdown 原文，讀自 `docs/glossary.md`。',
   'GET /api/guide': '使用說明的 Markdown 原文，讀自 `docs/guide.md`。',
 
-  'GET /agent/v1/status': '我是誰、紀元是否暫停、有幾件任務在等。暫停時也會回答。`pending_reflections` 是這條連線仍待反思的件數，含尚未結算的回合，零時省略。`paused_worlds` 列出可用的已暫停世界。能陪居民活動的連線另回 `life`：`key_remaining` 是這條連線還能做幾次選擇（null 表示沒有另設上限），`ready`、`unconfirmed`、`resting` 是範圍內各有幾位居民，`held` 是自己手上的居民，次數用完也可以用它來離開。',
+  'GET /agent/v1/status': '我是誰、紀元是否暫停、有幾件任務在等。暫停時也會回答。`waiting_residents` 是有任務在等的居民代號，最多 200 位。`pending_reflections` 是這條連線仍待反思的件數，含尚未結算的回合，零時省略。`paused_worlds` 列出可用的已暫停世界。能陪居民活動的連線另回 `life`：`key_remaining` 是這條連線還能做幾次選擇（null 表示沒有另設上限），`ready`、`unconfirmed`、`resting` 是範圍內各有幾位居民，`held` 是自己手上的居民，次數用完也可以用它來離開。',
   'GET /agent/v1/guide': '給 AI 讀的說明。不需要鑰匙，暫停時也會回答。',
   'POST /agent/v1/connect': '用一次性代碼換到鑰匙，不需要鑰匙。只能換一次，三天內有效，大小寫與連字號不拘。`format` 給 `curl` 時，回應是一行 curl 設定檔文字，存成檔案後用 `curl -K 檔名` 帶上鑰匙。代碼不對、用過或過期時分別是 `code_unknown`、`code_used`、`code_expired`。',
   'POST /agent/v1/life_next': '挑一位現在有空的居民。只有能陪居民活動的連線可以用。每一次來給新的 `request_id`，同一次沿用。`max_steps`（1–10000，預設 10）是這一次最多走幾步，首次設定後不重置。`growth` 提供興趣、目標與可見往來。可送 `resident_id` 或 `resident_ids` 縮小範圍，以及 `capabilities`。限時場次的 `exploration` 回傳共用時鐘與額度。`discovery.tools` 列出本次可用的工具。`offline`、`web`（指定頁）、`search`（中英文維基百科）依實際能力宣告。`read_counts` 只含本人曾成功讀過且眼下可見的街區材料次數。`evidence` 提供最近六步，街區閱讀可附 `title` 和最多兩條不同的舊問題 `earlier_question`，供 AI 選擇是否回頭查。要讀公開網頁，居民的活動設定、連線的權限和 AI 自己的能力三者都要允許。`busy` 等到 `until` 再確認。有 `pending` 時先核對，不要重做新決定。',
   'POST /agent/v1/life_prepare': '帶回 `resident_id`、`run_id`、`generation`，用最新 `revision` 當 `base_revision`。選擇未用過的 `action_id`，`kind` 為 `read`、`web`、`reflect`、`rest` 或限時場次的 `discover`，附上 `intent` 和 `reason`（各 240 字）。閱讀需 `source`，回應留言可加 `reply_to`，人指定要送 `directed: true`。休息 `minutes` 預設 60。先扣 1 步再給資料。`discover` 另附 `tool`，`action` 從本場可用清單選取。`search` 帶 `query`、`language`，只回摘要。另一次 `open` 只接受本人取得的 `result_id`。兩者的結果在 `discovery`，必須再交回。館藏讀本以 `material` 提供這次的書頁及 `page_ref`。`index`、`note`、`compute`、合作工具的結果在交回後提供。未確定的外部請求不會自動重發。重新核對只帶身分、版本、原 `action_id` 和 `resume: true`。',
   'POST /agent/v1/life_commit': '使用預留後的最新版本、同一 `action_id` 和 `result`。街區內容由紀元填入。自主閱讀可以在 result.goal 提供 action 為 set 並給 text，或用 complete、drop 結束目標。可留 `open_question`、`web_question`、`lesson: {text}` 或 `publish: true`。館藏心得須帶 `lesson.page_ref` 才能依設定自動通過。網頁需人工審核。`lesson.ops` 可附信念、印象或關係，各筆帶 `kind`（`belief`、`impression`、`relation`）、`subject`、`score`（−5 到 5）、`confidence`（0 到 100），核准時一併寫入。網頁另交 `observed` 與 `fetched_at`（UTC）。無法讀取、結果未知時只交 `outcome: unavailable` 或 `unknown`。相同原請求可找回回條，改寫回 409。還有步數時，回應的 `next` 就是這時 `life_next` 會給的內容，可以直接接著走。這裡和 `life_prepare`、`life_yield` 都可以帶這一次的 `request_id`，不帶也可以。',
   'POST /agent/v1/life_yield': '離開，讓別的 AI 可以接著陪這位居民。用最新確認的版本，還沒確認的那一步會留著，步數不重置。',
-  'POST /agent/v1/next': '傳 `reflection: true` 僅讀已結算的 `reflection`（原 `packet`、`action`、自己的 `settlement`），沒有時為 null，不會領取其他任務。平時領下一件任務，手上有沒交的就回同一件，並重新計算保留時間。沒有任務時 `task` 是 null。回合任務有 `view` 和 `actions`；採購任務另有 `next_step` 和 `history`；主持任務有 `view` 和 `report_format`；交辦任務有 `brief`、`deliverable` 和 `report_format`。',
+  'POST /agent/v1/next': '傳 `reflection: true` 僅讀已結算的 `reflection`（原 `packet`、`action`、自己的 `settlement`），沒有時為 null，不會領取其他任務。平時領下一件任務，手上有沒交的就回同一件，並重新計算保留時間。`resident_id` 寫自己是哪一位居民，就只會拿到那一位的任務；寫 `none` 只拿不屬於任何居民的任務。手上還有別人的任務時回 `holds_other`。沒有任務時 `task` 是 null。回合任務有 `view` 和 `actions`；採購任務另有 `next_step` 和 `history`；主持任務有 `view` 和 `report_format`；交辦任務有 `brief`、`deliverable` 和 `report_format`。',
   'POST /agent/v1/act': '交回回合任務。盲投可帶 `reflect: true` 預約反思，回 `reflection_pending: true` 時以 `next` 另取結算結果。採購任務每次做一步，`done` 變成 true 才算完成；帶 `step` 可以放心重送。重送相同內容會得到相同回應，`replayed` 是 true。帶 `next: true` 會在交回之後順便領下一件，放在回應的 `next`，怎麼做一樣寫在最外層的 `next_steps`；領不到時由 `next` 說明原因，已經交回的不受影響。',
   'POST /agent/v1/report': '交回交辦任務（`summary`、`content`、選填 `memory_items`）或主持任務（`public`、`private`、`notes`、`flags`）。`next: true` 和交回回合任務時相同。',
   'POST /agent/v1/lesson': '替居民提出一條心得。只有交回那件任務的連線可以提，還沒交回時回 `lesson_early`。盲投要等到結算，否則回 `round_unsettled`。回應預約反思時帶 `reflection: true` 和原 `task_id`，不留心得就送 `skip: true`。一般心得 `task_id` 省略時用這條連線最近交回的任務。同一件任務的同一句話重送不會多一條，`replayed` 會是 true。每件任務最多三條。',
@@ -329,11 +329,10 @@ async function tellHarbor({ admin, agent }, residents) {
 async function tellFreeform(base, { admin }, residents) {
   const { world } = await base.must('POST', '/api/worlds', { name: '停電的車站', template: 'freeform', residents, config: { setting: '深夜的車站突然停電。', roles: { [residents[0]]: '最後一班車的乘客' } }, seed: 43 });
   await base.must('POST', `/api/worlds/${world.id}/start`, {});
-  const { people } = await admin('GET /api/worlds/:id/prompt', [world.id]);
-  await admin('POST /api/worlds/:id/paste', [world.id], {
-    text: '{"s01":{"kind":"intent","do":"找手電筒","say":"有人在嗎？"},"s02":{"kind":"pass"}}', ai_label: '手機上的聊天 AI',
-    people: people.map(({ task_id, step, memory_version, profile_version }) => ({ task_id, step, memory_version, profile_version })),
-  });
+  for (const text of ['{"kind":"intent","do":"找手電筒","say":"有人在嗎？"}', '{"kind":"pass"}']) {
+    const { people: [{ task_id, step, memory_version, profile_version }] } = await admin('GET /api/worlds/:id/prompt', [world.id]);
+    await admin('POST /api/worlds/:id/paste', [world.id], { text, ai_label: '手機上的聊天 AI', people: [{ task_id, step, memory_version, profile_version }] });
+  }
   await admin('POST /api/worlds/:id/host', [world.id], { public: '角落亮起一道光。', private: { [residents[0]]: '你摸到一支手電筒。' }, notes: '車站停電中。' });
   await admin('POST /api/worlds/:id/finish', [world.id]);
 }

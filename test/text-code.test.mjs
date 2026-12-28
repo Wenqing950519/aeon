@@ -2,7 +2,7 @@
 // text, whatever changed meanwhile and whatever page it comes back on.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addResidents, openBase, runningWorld, world } from './helpers.mjs';
+import { addResidents, copyEach, openBase, runningWorld, world } from './helpers.mjs';
 
 const nameOf = ({ prompt }) => prompt.match(/"for": ?"([a-z0-9-]+)"/)[1];
 const texts = ({ packet }) => packet.you.memory.items.map(({ text }) => text);
@@ -291,8 +291,8 @@ test('a name an AI wrote a little differently is still read, and a made up one i
 async function market(t, count) {
   const base = openBase(t);
   const { id } = await runningWorld(base, count, { template: 'harbor' });
-  const copyRound = () => base.must('GET', `/api/worlds/${id}/prompt`);
-  const names = ({ prompt }) => [...prompt.matchAll(/"(s\d+)":{"for":"([a-z0-9-]+)"/g)].map(([, seat, name]) => [seat, name]);
+  const copyRound = () => copyEach(base, id);
+  const names = ({ people }) => people.map(({ seat, prompt }) => [seat, prompt.match(/"for": ?"([a-z0-9-]+)"/)[1]]);
   const answerTo = (copied, action) => JSON.stringify(Object.fromEntries(names(copied).map(([seat, name]) => [seat, { for: name, ...action }])));
   const sendRound = (text, { people }) => base.admin('POST', `/api/worlds/${id}/paste`, { text, people: people.map(({ task_id }) => ({ task_id })) });
   return { base, id, copyRound, names, answerTo, sendRound };

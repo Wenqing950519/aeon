@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { claimAll, openBase, runningWorld } from './helpers.mjs';
+import { claimAll, copyEach, openBase, runningWorld } from './helpers.mjs';
 
 const GARBLED = 'Alice ?? door???? hello';
 const QUESTION = '真的嗎???????';
@@ -58,7 +58,7 @@ test('a pasted round can keep another resident’s decision while refusing damag
   const base = openBase(t);
   const { id } = await runningWorld(base, 2, { template: 'freeform', config: { setting: '車站' } });
   const path = `/api/worlds/${id}`;
-  const { people } = await base.must('GET', `${path}/prompt`);
+  const { people } = await copyEach(base, id);
   const answers = { s01: { kind: 'intent', do: GARBLED }, s02: { kind: 'pass' } };
   const { results } = await base.must('POST', `${path}/paste`, { text: JSON.stringify(answers), people: people.map(({ task_id }) => ({ task_id })) });
   assert.deepEqual(results.map(({ accepted }) => accepted), [false, true]);

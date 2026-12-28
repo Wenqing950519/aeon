@@ -88,11 +88,20 @@ const liveOn = (lab, residents, more) => lab.api('POST', '/life', { residents, e
 
 const configOf = ({ secret }, lab) => ({ mcp_url: JSON.stringify(`${lab.aeon.url}/mcp`), mcp_headers: `{ Authorization = "Bearer ${secret}" }` });
 
-async function chatRound(lab, world, thread) {
-  const { prompt, people } = await lab.api('GET', `/worlds/${world}/prompt`);
-  const visit = await lab.visit({ about: '整個回合一次', prompt, access: 'chat', thread });
-  const outcome = await lab.api('POST', `/worlds/${world}/paste`, { text: visit.text, people: people.map(({ task_id, ...rest }) => ({ task_id, ...pick(rest) })) }).catch((error) => ({ refused: error.message }));
-  return { visit, outcome };
+// One round, everybody in a chat of their own. chats: the threads of the round before, by seat.
+async function chatRound(lab, world, chats = {}) {
+  const visits = [];
+  for (let waiting = 1; waiting;) {
+    const { prompt, people, left } = await lab.api('GET', `/worlds/${world}/prompt`);
+    const [{ seat, name }] = people;
+    const visit = await lab.visit({ about: `${name}的回合`, prompt, access: 'chat', thread: chats[seat] });
+    chats[seat] = visit.thread;
+    const outcome = await lab.api('POST', `/worlds/${world}/paste`, { text: visit.text, people: people.map(({ task_id, ...rest }) => ({ task_id, ...pick(rest) })) }).catch((error) => ({ refused: error.message }));
+    visits.push({ visit, outcome });
+    // Whoever was refused is still first in line. The round stops there, and the review shows why.
+    waiting = outcome.refused || outcome.results.some(({ accepted }) => !accepted) ? 0 : left;
+  }
+  return { visits, chats };
 }
 
 // An answer the page cannot use: a person carries its message back to the same conversation.
@@ -256,8 +265,8 @@ export const cases = {
     const ids = await lab.people(TRADERS);
     const world = await lab.world({ ...MARKET, residents: ids, max_rounds: 2 });
     const first = await chatRound(lab, world);
-    const second = await chatRound(lab, world, first.visit.thread);
-    return [await played(lab, world, 2), judge('貼回後的說明', [first, second].map(({ outcome }) => outcome.refused ?? outcome.results.map(({ name, accepted, message, lesson, lesson_note: note }) => ({ name, accepted, message, lesson, note })))), judge('決定符合個性和記憶', await decisions(lab, world)), await askedAndSaid(lab, second.visit)];
+    const second = await chatRound(lab, world, first.chats);
+    return [await played(lab, world, 2), judge('貼回後的說明', [...first.visits, ...second.visits].map(({ outcome }) => outcome.refused ?? outcome.results.map(({ name, accepted, message, lesson, lesson_note: note }) => ({ name, accepted, message, lesson, note })))), judge('決定符合個性和記憶', await decisions(lab, world)), await askedAndSaid(lab, second.visits.at(-1).visit)];
   },
 
   async 'chat-shop'(lab) {

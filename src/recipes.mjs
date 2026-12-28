@@ -12,14 +12,14 @@
 import CLIENTS from '../kit/clients.json' with { type: 'json' };
 import GENERAL from '../kit/general.json' with { type: 'json' };
 import { explorationBrief } from '../public/js/exploration-brief.mjs';
-import { TELL, lifeBrief, taskBrief } from '../public/js/life-brief.mjs';
+import { lifeBrief, taskBrief } from '../public/js/life-brief.mjs';
 
 const WORK = {
-  life: '陪居民過日子',
-  life_web: '陪居民過日子，也讀你核准的公開網頁',
-  all: '替居民做決定，也做你交辦的事',
-  world: '替那個世界的居民做決定',
-  resident: '替那一位居民做決定',
+  life: '讓居民過自己的日子',
+  life_web: '讓居民過自己的日子，也讀你核准的公開網頁',
+  all: '讓居民做自己的決定，也做你交辦的事',
+  world: '讓那個世界的居民做自己的決定',
+  resident: '成為那一位居民',
   host: '當自由世界的主持人',
   assignment: '做你交辦的事',
 };
@@ -37,13 +37,13 @@ const isLife = ({ type }) => ['life', 'life_web'].includes(type);
 function costOf(scope, steps) {
   if (!isLife(scope)) return '一次最多做 20 件任務。用付費模型時，每件任務都會產生費用，建議先在指令最後加上 --once，只做一件試試看。';
   if (steps) return `這次最多走 ${steps} 步。用付費模型時，每一步都會產生費用，建議先在指令最後加上 --once，只走一步試試看。`;
-  return '它會一直開著，居民有步數就替他選，沒有就等你再給。要停的時候按 Ctrl+C。用付費模型時，每一步都會產生費用，建議先把 --continuous 換成 --once，只走一步試試看。';
+  return '它會一直開著，居民有步數就繼續活動，沒有就等你再給。要停的時候按 Ctrl+C。用付費模型時，每一步都會產生費用，建議先把 --continuous 換成 --once，只走一步試試看。';
 }
 
 // What to paste: brief(code) for a tool that has no access yet, brief() for one that has.
 function briefFor({ origin, local, scope, steps, visit, session }) {
   if (session) return (code) => explorationBrief(session, code, origin);
-  if (!isLife(scope)) return (code) => taskBrief({ origin, code, local });
+  if (!isLife(scope)) return (code) => taskBrief({ origin, code, local, type: scope.type, resident: scope.resident_id });
   return (code) => lifeBrief({ origin, code, local, resident: scope.resident_id, residents: scope.resident_ids, web: scope.type === 'life_web', steps, request: visit });
 }
 
@@ -63,7 +63,7 @@ export function buildRecipes({ origin, key, code, scope, clients = CLIENTS, limi
   const brief = briefFor({ origin, local, scope, steps, visit, session });
   const values = {
     origin, host, key, code, work: WORK[scope.type], prompt: brief(code), again: brief(), runner: runnerLine({ origin, code, scope, steps, session }),
-    start: isLife(scope) ? brief() : `請用紀元的工具，把等著的任務一件一件做完，最後用白話告訴我：${TELL}`, cost: session
+    start: brief(), cost: session
       ? `本場共用 ${steps} 步，重接不延長原期限。模型請求另計費，請確認執行環境的費用限制。`
       : costOf(scope, steps),
   };

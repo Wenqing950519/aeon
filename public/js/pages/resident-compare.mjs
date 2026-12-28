@@ -24,7 +24,7 @@ const SAME = {
   same_as_baseline: '「拿掉偏好」和「只留取樣時的身分」收到的內容一樣，看不出其他經歷有沒有影響',
 };
 
-const EMPTY_LIFE = '「拿掉偏好」和「只留取樣時的身分」都沒有其他經歷可比較。「拿掉偏好」多收到「這位居民最近的生活」這段說明，裡面沒有實際經歷';
+const EMPTY_LIFE = '「拿掉偏好」和「只留取樣時的身分」都沒有其他經歷可比較。「拿掉偏好」多收到「你最近的生活」這段說明，裡面沒有實際經歷';
 
 const preferences = ({ chosen, imported }) => [
   chosen && `從選擇看出的偏好 ${chosen} 項`, imported && `匯入時填的偏好 ${imported} 條`,
