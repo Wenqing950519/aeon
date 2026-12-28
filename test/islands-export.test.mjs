@@ -30,8 +30,10 @@ function fixture(context) {
     store.close();
     rmSync(directory, { force: true, recursive: true });
   });
-  const args = ['--source', source, '--output', output, '--state-directory', join(directory, 'private')];
-  return { ctx, directory, source, output, args, read: () => JSON.parse(readFileSync(output, 'utf8')) };
+  // The export refuses a private folder on another disk, and the temporary folder may not share one with the project.
+  const places = ['--output', output, '--state-directory', join(directory, 'private')];
+  const args = ['--source', source, ...places];
+  return { ctx, directory, source, output, places, args, read: () => JSON.parse(readFileSync(output, 'utf8')) };
 }
 
 const run = (...args) => execFileSync(process.execPath, [command, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -87,17 +89,17 @@ test('reads only finished procurement steps and shows a failed purchase before t
 });
 
 test('replaces a demonstration once a real task completes and preserves output on source failure', async (context) => {
-  const { ctx, source, output, args, read } = fixture(context);
+  const { ctx, source, output, places, args, read } = fixture(context);
   const demo = snapshot(1, 'procurement', ['catalog', 'quote', 'quote', 'commit', 'orders', 'finish'], true);
-  const priceLog = run('--demo', '--output', output);
+  const priceLog = run('--demo', ...places);
   assert.match(priceLog, /預算 3500 點｜航班 A 3200 點｜航班 B 3100 點｜下單 3100 點｜剩餘 400 點/);
   assert.deepEqual(read(), demo);
-  run('--demo', '--output', output);
+  run('--demo', ...places);
   assert.deepEqual(read(), demo);
   await report(ctx, await assign(ctx));
   run(...args);
   assert.deepEqual(read(), snapshot(2, 'assignment', ['report']));
-  assert.throws(() => run('--source', `${source}.missing`, '--output', output));
+  assert.throws(() => run('--source', `${source}.missing`, ...places), /找不到指定的 SQLite 檔案/);
   assert.deepEqual(read(), snapshot(2, 'assignment', ['report']));
   const published = read();
   writeFileSync(output, JSON.stringify({ ...published, leaked: privateText }));
