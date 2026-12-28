@@ -21,6 +21,20 @@ function setup(t) {
 
 const daily = { id: 'daily', name: '紀元一 · 日常生活', archived: false, created_at: '2026-12-28T00:00:00.000Z' };
 
+test('genesis remains the unnumbered home and the first numbered research space keeps its own id', async (t) => {
+  const { base, ok, send } = setup(t);
+  const fresh = await ok('daily', 'GET', 'spaces');
+  assert.deepEqual(fresh.spaces.map(({ name }) => name), ['創世紀']);
+  assert.equal((await send('daily', 'POST', 'spaces', { name: '創世紀' })).status, 422);
+  const trade = { ...daily, id: 'legacy', name: '紀元一 · 港口貿易' };
+  await base.store.createSpace(daily, trade);
+  const found = await ok('legacy', 'GET', 'spaces');
+  assert.equal(found.current, 'legacy');
+  assert.deepEqual(found.spaces.map(({ id, name }) => [id, name]), [['daily', '創世紀'], ['legacy', trade.name]]);
+  await ok('legacy', 'PATCH', 'spaces/legacy', { name: '另有研究' });
+  assert.equal((await ok('daily', 'GET', 'spaces')).spaces[1].name, '另有研究');
+});
+
 test('the existing data stays together in the second space, daily starts empty, no step can use the wrong person', async (t) => {
   const { base, ok, send } = setup(t);
   const { resident } = await ok('daily', 'POST', 'residents', { name: 'A' });

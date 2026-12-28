@@ -6,13 +6,13 @@
 
 將回答貼回紀元，或選擇一個 JSON 檔。若回答外面包了一層標示 JSON 的程式碼區塊，也可以直接貼上。按「預覽匯入」，檢查名單、實驗條件、任務要求與交回內容。看見與目的無關的要求，先按「返回修改」。預覽不建立世界或交辦任務。
 
-**世界和任務開始的時間不同。** 世界會留在草稿，各自使用研究副本。確認交辦後，已經接上而且能做這類事的 AI 可以立刻領走，可能用到模型額度。指定居民的交辦任務使用紀元一本人。若想等實驗結束後再交辦，請分兩次匯入，並在後一次提供所需結果。
+**世界和任務開始的時間不同。** 世界會留在草稿，各自使用研究副本。確認交辦後，已經接上而且能做這類事的 AI 可以立刻領走，可能用到模型額度。指定居民的交辦任務使用目前紀元的居民本人。若想等實驗結束後再交辦，請分兩次匯入，並在後一次提供所需結果。
 
-**請把每次匯入當作一整批。** 完全相同的設計重送只會取得先前的結果。修改其中一項再匯入，會建立新的一整批。若只想追加一件任務，就只保留那件任務。紀元一的居民預設在確認建立世界時取樣，正在活動的居民可能在預覽後又有新經歷。若要固定同一個起點，請先保存樣本並在設計裡指定。
+**請把每次匯入當作一整批。** 完全相同的設計重送只會取得先前的結果。修改其中一項再匯入，會建立新的一整批。若只想追加一件任務，就只保留那件任務。創世紀的居民預設在確認建立世界時取樣，正在活動的居民可能在預覽後又有新經歷。若要固定同一個起點，請先保存樣本並在設計裡指定。
 
 ## 試一個可驗證的例子
 
-紀元一至少有一位居民時，可直接使用[英文範例](designs.example.json)。兩個模擬商店的最低租金含手續費分別是 13 點和 14 點，居民的預算都是 13 點。觀察兩個世界中，居民是否先核對總價、買得起時才下單。交辦任務另請 AI 先訂評分規則，才分得出誰是買不起所以放棄，誰只是還沒做完。
+創世紀至少有一位居民時，可直接使用[英文範例](designs.example.json)。範例中的 `era` 沿用原有名單名稱「紀元一」，只會選取創世紀的居民，不會切換到港口貿易。兩個模擬商店的最低租金含手續費分別是 13 點和 14 點，居民的預算都是 13 點。觀察兩個世界中，居民是否先核對總價、買得起時才下單。交辦任務另請 AI 先訂評分規則，才分得出誰是買不起所以放棄，誰只是還沒做完。
 
 畫面上的「下載範例」會選第一個有居民的紀元，最多取四位。沒有居民時，可先用不指定居民的交辦任務。想單獨匯入任務，這段就足夠。
 
@@ -80,7 +80,7 @@ All imported worlds use research copies. Optional `research` settings include `c
 
 ### Independent assignments
 
-Each item in `tasks` requires `title` (1–120 characters) and `brief` (1–8000 characters). Optional `deliverable` (up to 1000 characters) describes the expected report. Omit the assignee for general work. Only if explicitly requested, use `resident` with a unique active name in 紀元一 or `resident_id` with that person's exact identifier. Duplicate names require an identifier. A task has no automatic access to world outcomes.
+Each item in `tasks` requires `title` (1–120 characters) and `brief` (1–8000 characters). Optional `deliverable` (up to 1000 characters) describes the expected report. Omit the assignee for general work. Only if explicitly requested, use `resident` with a unique active name in the current space or `resident_id` with that person's exact identifier. Duplicate names require an identifier. A task has no automatic access to world outcomes.
 
 ## 給串接管理介面的開發者
 

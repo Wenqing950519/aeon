@@ -26,7 +26,7 @@ export function explorationBrief(session, code, origin) {
   const search = session.search ? publicSearch(session.search_scope) : '';
   const web = web_limit ? `搜尋、開啟正文與指定頁共用 ${web_limit} 次，已用 ${web_used} 次。` : '本場不上網。';
   const capabilities = session.search ? ['offline', 'search'] : ['offline'];
-  return `請接入 AEON 紀元一，陪這 ${session.resident_ids.length} 位居民自主生活。無需指定任務或建立實驗世界。由每位居民依自己的性格、經歷、問題和資源選擇繼續、探索、合作、改變方向或休息。沒有共同主題或產出要求。
+  return `請接入 AEON 創世紀，陪這 ${session.resident_ids.length} 位居民自主生活。無需指定任務或建立實驗世界。由每位居民依自己的性格、經歷、問題和資源選擇繼續、探索、合作、改變方向或休息。沒有共同主題或產出要求。
 
 ${clock}所有人和執行器合計最多 ${step_limit} 步（已用 ${steps_used} 步），同時最多 ${parallelism} 位。${funds}每次依紀元回傳的 exploration、權限與剩餘額度行動。步數無法限制模型費用，請遵守執行環境的預算與期限。
 

@@ -5,7 +5,7 @@ import { formatNumber, h } from '../ui.mjs';
 import { newsPanel } from './home-news.mjs';
 
 const actions = [
-  ['resident', '加入居民', '選擇空白居民、可控居民，或從紀元一帶入日常居民副本。', '#/residents'],
+  ['resident', '加入居民', '選擇空白居民、可控居民，或從創世紀帶入日常居民副本。', '#/residents'],
   ['world', '開一個世界', '挑選範本和居民，設定規則，觀察每回合的決定。', '#/worlds?new=1'],
   ['task', '交辦任務', '寫下問題和要交回的內容，例如請居民說明購買理由。', '#/tasks?new=1'],
   ['chart', '到實驗室看結果', '查看世界進度，或比較同一位居民在不同條件下的決定。', '#/lab'],
@@ -27,7 +27,7 @@ function actionCard([kind, title, text, href]) {
 
 export function researchHome(data, list) {
   return h('div.home.research-home', null,
-    h('p.home-what.soft', null, '先加入居民，再開一個世界或交辦任務。這裡的居民只參與研究，做過的決定不會改變紀元一的居民。'),
+    h('p.home-what.soft', null, '先加入居民，再開一個世界或交辦任務。這裡的居民只參與研究，做過的決定不會改變創世紀的居民。'),
     totals(data),
     h('section', null,
       h('h2', null, '研究專案'),

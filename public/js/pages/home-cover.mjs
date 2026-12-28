@@ -14,7 +14,7 @@ const TEXT = {
   steps: ['加入居民', '讓 AI 幫他選一件事', '看他選了什麼'],
   done: '完成',
   add: '加一位居民',
-  addFirst: '先把居民加入紀元一', addNote: '貼上名單或讀取檔案，核對後再加入。只想試一位，取個名字就可以。',
+  addFirst: '先把居民加入創世紀', addNote: '貼上名單或讀取檔案，核對後再加入。只想試一位，取個名字就可以。',
   choose: (name) => `讓 AI 幫${name}選一件事`, chooseNote: '用你平常的聊天 AI 就行：複製一段話貼過去，再把回答貼回來，不用另外設定。', begin: '開始',
   nobody: '還沒有居民', somebody: '居民都在等你的 AI', invite: '讓 AI 替他們選一件想做的事。選了什麼、為什麼，都會留在這裡。',
   chooseAny: '讓 AI 幫居民選', choice: '看這次的選擇', unclear: '這一步沒有得到結果，原來的問題還留著。',
@@ -67,7 +67,7 @@ export const firstGroup = (data) => !data.begun && !data.has_demo && data.reside
 function story(ctx, data) {
   const { begun, residents: { total, latest } } = data;
   if (firstGroup(data)) return {
-    kicker: '紀元一 · 創世紀',
+    kicker: '創世紀',
     title: `讓 ${total} 位居民自己探索`,
     note: '選居民和時間，把接入說明交給 AI。居民可以自己找資料、邀請合作或休息，不必先給任務。',
     actions: [exploreButton(ctx), h('a.link', { href: '#/residents' }, '查看居民')],

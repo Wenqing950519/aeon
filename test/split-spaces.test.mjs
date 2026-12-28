@@ -14,6 +14,7 @@ test('production cutover publishes both entries together and never overwrites pr
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM spaces').get().n, 0);
   db.exec(sql.at(-1));
   assert.deepEqual(db.prepare('SELECT id FROM spaces ORDER BY rowid').all().map((r) => r.id), ['daily', 'legacy']);
+  assert.deepEqual(db.prepare('SELECT name FROM spaces ORDER BY rowid').all().map((r) => r.name), ['創世紀', '紀元一 · 港口貿易']);
   assert.equal(db.prepare('SELECT count(*) AS n FROM daily_settings').get().n, 0);
   db.exec("INSERT INTO daily_settings VALUES ('options', '{\"name\":\"home\"}')");
   assert.throws(() => db.exec(sql.join(';\n')), /commit_guard/);

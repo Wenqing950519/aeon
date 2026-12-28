@@ -43,7 +43,7 @@ export async function startCompare(ctx) {
   const able = people.filter(({ memories, steps, context }) => memories || steps || context).toSorted((left, right) => right.memories - left.memories || right.steps - left.steps);
   if (!able.length) {
     if (isResearch) {
-      confirmAction({ title: TEXT.tooEarly, text: '選一位居民，在「記憶」裡加一條記憶，或從紀元一複製有經歷的居民，再回來比較。', action: '看居民' })
+      confirmAction({ title: TEXT.tooEarly, text: '選一位居民，在「記憶」裡加一條記憶，或從創世紀複製有經歷的居民，再回來比較。', action: '看居民' })
         .then((agreed) => agreed && ctx.go('/residents'));
     } else {
       confirmAction({ title: TEXT.tooEarly, text: TEXT.tooEarlyText, action: TEXT.choose }).then((agreed) => agreed && startExploration(ctx));

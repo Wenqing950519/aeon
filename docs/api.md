@@ -72,7 +72,7 @@
 
 ### GET /api/explorations
 
-紀元一最近五十場限時活動。時間一律以伺服器為準，過期時補結算。
+創世紀最近五十場限時活動。時間一律以伺服器為準，過期時補結算。
 
 回應：
 
@@ -673,7 +673,7 @@
   "spaces": [
     {
       "id": "daily",
-      "name": "紀元一 · 日常生活",
+      "name": "創世紀",
       "archived": false,
       "created_at": null
     },
@@ -709,7 +709,7 @@
 
 ### PATCH /api/spaces/:id
 
-用 name 更名，或以 archived 封存與恢復。紀元一固定保留。
+用 name 更名，或以 archived 封存與恢復。創世紀固定保留。
 
 請求：
 
@@ -1858,7 +1858,7 @@
 
 ### GET /api/library
 
-只在紀元一提供。列出在架讀本、學習入口及每位居民的閱讀進度，不含讀本正文。
+只在創世紀提供。列出在架讀本、學習入口及每位居民的閱讀進度，不含讀本正文。
 
 回應：
 
@@ -3641,7 +3641,7 @@
 
 ### POST /api/worlds
 
-必填 `name`、`template`、`residents`（紀元一本人或其他紀元名單成員的 id 清單，順序就是代號順序）。最多 144 位，可設 `parallelism`（1–144）限制同時幾位居民由 AI 作答。選填 `purpose`、`guidelines`、`config`、`max_rounds`（1–1000，預設 10）、`mode`（預設 `auto`）、`freeze_memory`、`seed`。含實驗名單成員時一律使用獨立副本，只有紀元一的居民可省略 `research` 由本人參加。傳入 `research: {condition, learning, snapshots, corpus_id, exposed}` 則用副本。`condition` 為 `full`、`no_preferences` 或 `baseline`，`learning` 預設 false，`snapshots` 是本人 id 對樣本 id 的對照，未指定者建立時取樣。`exposed` 是能看到固定教材的原居民編號清單，省略代表全部，空清單代表無人，`baseline` 不帶教材。副本的任務只有指定這個世界的連線領得到。建立後是 `draft`，要另外開始。回應同 `GET /api/worlds/:id`。
+必填 `name`、`template`、`residents`（創世紀的居民或其他紀元名單成員的 id 清單，順序就是代號順序）。最多 144 位，可設 `parallelism`（1–144）限制同時幾位居民由 AI 作答。選填 `purpose`、`guidelines`、`config`、`max_rounds`（1–1000，預設 10）、`mode`（預設 `auto`）、`freeze_memory`、`seed`。含實驗名單成員時一律使用獨立副本，只有創世紀的居民可省略 `research` 由本人參加。傳入 `research: {condition, learning, snapshots, corpus_id, exposed}` 則用副本。`condition` 為 `full`、`no_preferences` 或 `baseline`，`learning` 預設 false，`snapshots` 是本人 id 對樣本 id 的對照，未指定者建立時取樣。`exposed` 是能看到固定教材的原居民編號清單，省略代表全部，空清單代表無人，`baseline` 不帶教材。副本的任務只有指定這個世界的連線領得到。建立後是 `draft`，要另外開始。回應同 `GET /api/worlds/:id`。
 
 請求：
 

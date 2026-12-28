@@ -54,7 +54,7 @@ python runner.py --url 紀元網址 --code 一次性代碼 --life --max-steps 3 
 
 `--continuous` 可以加上 `--max-steps` 限制這次總共走幾步，不能和 `--once` 或 `--request-id` 一起用。
 
-## 紀元一的限時自主探索
+## 創世紀的限時自主探索
 
 從「自主探索」建立本場連線，把一次性代碼交給代跑程式。已有紀元鑰匙時也可沿用 `AEON_URL` 和 `AEON_KEY`。請把下例的 4 換成本次想同時陪的最多人數。
 

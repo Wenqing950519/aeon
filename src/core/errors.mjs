@@ -53,7 +53,7 @@ const CATALOGUE = {
   search_unavailable: { status: 503, zh: '目前無法讀取公開資料，已保留待查問題。', en: 'The public source is unavailable.', fix: 'Use the local index or leave the question for later.' },
   web_limit: { status: 409, zh: '這次可查詢的次數已用完，請回到街區繼續或休息。', en: 'No web queries remain for this exploration.', fix: 'Use offline choices only. Do not start a query.' },
   space_unavailable: { status: 409, zh: '紀元已封存、找不到，或頁面還停在改版前。請重新整理並選擇紀元。', en: 'This space is unavailable.', fix: TELL },
-  daily_only: { status: 422, zh: '只有紀元一能讓居民過日子。請切回紀元一，或在這裡交辦研究任務。', en: 'Daily activity belongs to the daily space.', fix: TELL },
+  daily_only: { status: 422, zh: '只有創世紀能讓居民過日子。請切回創世紀，或在這裡交辦研究任務。', en: 'Daily activity belongs to the daily space.', fix: TELL },
   research_only: { status: 422, zh: '請先切換到研究紀元，再加入空白居民或日常居民的副本。', en: 'Choose a research space first.', fix: TELL },
   // Input and lookup
   invalid_input: { status: 422, zh: (d) => `「${nameOf(d.field)}」${d.zh}`, en: (d) => `Field "${d.field}" ${d.en}.`, fix: 'Correct that field and send the request again.' },

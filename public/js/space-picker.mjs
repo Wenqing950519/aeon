@@ -10,7 +10,7 @@ import { fill, h } from './ui.mjs';
 const ADD = '新增紀元';
 const MANAGE = '切換紀元';
 const RETRY = '讀不到紀元清單，請確認連線後再試一次。';
-const back = () => isResearch && button('回到紀元一', { href: spaceHome('daily') });
+const back = () => isResearch && button('回到創世紀', { href: spaceHome('daily') });
 const nameField = (value) => textField({ name: 'name', label: '紀元名稱', value, max: 40, placeholder: '例如：山城交通研究' });
 
 let changes;
@@ -42,7 +42,7 @@ function archive(space, update) {
   const here = space.id === spaceId;
   openForm({
     title: `封存「${space.name}」？`, action: '確認封存',
-    fields: [h('p', null, '所有資料都會保留，恢復後才能繼續使用。其他紀元不受影響。', here && '封存後會回到紀元一。')],
+    fields: [h('p', null, '所有資料都會保留，恢復後才能繼續使用。其他紀元不受影響。', here && '封存後會回到創世紀。')],
     onSubmit: async () => {
       const next = await edit(space.id, { archived: true });
       if (here) location.replace(spaceHome('daily'));
