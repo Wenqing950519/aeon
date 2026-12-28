@@ -146,7 +146,7 @@ test('a connection without a limit leaves the residents their own: they stop whe
   assert.equal(Boolean((await lifeOf(base, id)).continuous), false, 'whether a resident goes on without end is not for a connection to say');
   const texts = recipes.flatMap(({ steps }) => steps.map(({ copy }) => copy ?? '')).join('\n');
   assert.doesNotMatch(texts, /最多走 \d+ 步|--max-steps/);
-  assert.match(texts, /他們去休息，或步數用完，就停/);
+  assert.match(texts, /你就是.*去休息，或步數用完，就停/);
 
   const first = connection(base, secret, 'first', { resident_id: id });
   await first.read(await successful(first.next()), 'one', 'roster');

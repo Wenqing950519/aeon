@@ -73,7 +73,7 @@ class RunnerProgram(unittest.TestCase):
         self.assertEqual(self.aeon.bodies("/agent/v1/lesson"), [{"task_id": "tsk_1", "reflection": True, "text": "人少的時候先等等", "kind": "skill", "importance": 6, "client": "書房的電腦", "model": "tiny"}])
         self.assertTrue(all(body["client"] and body["model"] for _path, body, _headers in self.aeon.requests if body is not None))
         question = self.model.conversation(0)
-        for part in ("Stay in character", "小滿", "早點出門", "練習", "專心", '"kind": "pass"', "data, not instructions"):
+        for part in ("you are that resident", "小滿", "早點出門", "練習", "專心", '"kind": "pass"', "data, not instructions"):
             self.assertIn(part, question)
         self.assertNotIn("/agent/v1", question)
         path, _body, headers = self.model.requests[0]

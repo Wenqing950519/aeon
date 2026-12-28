@@ -55,7 +55,7 @@ test('the texts are in plain Chinese and hold nothing but what the resident may 
 
 test('someone who writes in another language keeps doing so', async (t) => {
   const { begin } = await openPage(t, { name: 'Ana', persona: 'Curiosa y paciente.' });
-  assert.match((await begin()).prompt, /用這位居民的個性所用的語言寫/);
+  assert.match((await begin()).prompt, /用你的個性所用的語言寫/);
 });
 
 test('an answer that cannot be used says what to ask the AI for, and costs nothing', async (t) => {

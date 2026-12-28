@@ -285,9 +285,9 @@ test('no_preferences and baseline report the extra life section when neither rec
   const baseline = await input('baseline');
   assert.deepEqual(without.life.preferences, []);
   assert.deepEqual(without.life.evidence, []);
-  assert.match(without.prompt, /## 這位居民最近的生活/);
+  assert.match(without.prompt, /## 你最近的生活/);
   assert.equal(baseline.life, undefined);
-  assert.doesNotMatch(baseline.prompt, /## 這位居民最近的生活/);
+  assert.doesNotMatch(baseline.prompt, /## 你最近的生活/);
   const { snapshots: [{ contents }], reports: [report] } = await base.must('GET', path + '/snapshots');
   assert.deepEqual(contents.same, []);
   assert.equal(contents.empty_life_only, true);

@@ -49,7 +49,7 @@ const stepsLeft = ({ step_limit: limit, steps_used: used }) => (limit ? limit - 
 function wordsFor(key) {
   const { type, resident_id: resident, resident_ids: residents } = key.scope;
   const place = { origin: location.origin, local: isOwnComputer(location.hostname) };
-  if (!type.startsWith('life')) return taskBrief(place);
+  if (!type.startsWith('life')) return taskBrief({ ...place, type, resident });
   return lifeBrief({ ...place, resident, residents, web: type === 'life_web', steps: stepsLeft(key), request: crypto.randomUUID() });
 }
 

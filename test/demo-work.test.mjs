@@ -6,7 +6,7 @@ import { ADMIN } from '../src/core/settings.mjs';
 import { AEON_LOG, transact } from '../src/core/tx.mjs';
 import { ADMIN_ROUTES } from '../src/http/admin.mjs';
 import { TABLES } from '../src/store/schema.mjs';
-import { ORIGIN, openBase } from './helpers.mjs';
+import { ORIGIN, copyEach, openBase } from './helpers.mjs';
 
 globalThis.location = { hostname: 'localhost' };
 const { reasonWords } = await import('../public/js/pages/settings-demo.mjs');
@@ -92,7 +92,7 @@ const STAYS = [
   }],
   ['POST /api/worlds/:id/paste', async (s) => {
     await openRound(s);
-    const { people } = await s.must('GET', `/api/worlds/${s.freeform}/prompt`);
+    const { people } = await copyEach(s.base, s.freeform);
     const answers = Object.fromEntries(people.map(({ seat }) => [seat, { kind: 'intent', do: s.say(`${seat}的行動`), say: s.say(`${seat}的話`) }]));
     const copied = people.map(({ task_id, step, memory_version, profile_version }) => ({ task_id, step, memory_version, profile_version }));
     return { id: s.freeform, body: { text: JSON.stringify(answers), people: copied, ai_label: s.say('聊天 AI 的名稱') }, optional: ['written_from', 'people.written_from'], stays: [s.freeform, 'paste'] };

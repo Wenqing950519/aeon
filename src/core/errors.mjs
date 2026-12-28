@@ -99,6 +99,7 @@ const CATALOGUE = {
 
   // Tasks
   not_claimed: { status: 409, zh: '這件任務目前沒有人領取。', en: 'You do not hold this task (never claimed, released, or your time ran out).', fix: 'Call next and use the task_id it returns.' },
+  holds_other: { status: 409, zh: '這條連線手上還有別人的任務，要先交回。', en: 'This key still holds a task that is not this resident\'s.', fix: 'Do not ask to see it. Whoever took it hands it back first, then ask again.' },
   claimed_by_other: { status: 409, zh: '這件任務正由另一個 AI 處理中，請等它交回或逾時。', en: 'Another key holds this task.', fix: NEXT },
   already_submitted: { status: 409, zh: '這件任務已經交過了，以第一次交的為準。', en: 'This task was already completed with a different answer; the first one stands.', fix: `Do not resubmit. ${NEXT}` },
   task_closed: { status: 409, zh: (d) => (d.round ? `這是第 ${d.round} 回合的回答。那一回合已經結算，所以沒有收下。` : '這件任務已經關閉。'), en: 'This task was closed before your answer arrived, for example because the admin settled the round without it.', fix: `Your answer was not used. ${NEXT}` },

@@ -2,18 +2,18 @@
 // assumed. The way back is in paste.mjs.
 import { AeonError, mustFind } from './errors.mjs';
 import { basisNow, buildPacket } from './packet.mjs';
-import { COPY_CODE, DATA_NOTE, JSON_ONLY, STEP_BY_STEP, block, describeAction, describePast, describeWorld, describeYou, inline, section } from './prompt-parts.mjs';
+import { COPY_CODE, DATA_NOTE, JSON_ONLY, ONE_SELF, STEP_BY_STEP, block, describeAction, describePast, describeWorld, describeYou, inline, section } from './prompt-parts.mjs';
 import { decisionsOf, namesOf } from './seats.mjs';
 import { textCode } from './text-code.mjs';
 import { templateById } from '../templates/index.mjs';
 
 // Only for tasks that belong to a resident: a host has nobody to learn for. Step by step, there is something to look back
 // on only at the end.
-const LESSON_INVITE = '如果這次有學到值得這位居民以後記住的事，可以在同一個 JSON 物件裡多加一項 `lesson`，用一句話寫下來。沒有就不用寫。';
-const LESSON_AT_END = '寫到最後一步「結束」時，如果學到值得這位居民以後記住的事，可以在同一個 JSON 物件裡多加一項 `lesson`，用一句話寫下來。還沒做完就不要寫。';
+const LESSON_INVITE = '如果這次有學到值得你以後記住的事，可以在同一個 JSON 物件裡多加一項 `lesson`，用一句話寫下來。沒有就不用寫。';
+const LESSON_AT_END = '寫到最後一步「結束」時，如果學到值得你以後記住的事，可以在同一個 JSON 物件裡多加一項 `lesson`，用一句話寫下來。還沒做完就不要寫。';
 
 // The invitation is only a hint. Other tasks can change before a person pastes the answer.
-export function canAttachLesson(world, completesRound) {
+function canAttachLesson(world, completesRound) {
   const { meta } = templateById(world.template);
   return meta.mode === 'episode' || (completesRound && world.mode === 'auto' && !meta.hosted);
 }
@@ -27,8 +27,8 @@ const RULING_FIELDS = [
 
 const howToAnswer = ({ you, actions }, { stepsExample }, code, invite) => [
   ...(stepsExample
-    ? [`用這位居民的身分決定接下來要做什麼。${JSON_ONLY}`, STEP_BY_STEP, `回答的樣子，${COPY_CODE}`, block({ for: code, steps: stepsExample })]
-    : [`用這位居民的身分決定一個動作。${JSON_ONLY}`, `動作前面再加一項 \`for\`，例如 ${inline({ for: code, ...actions[0].example })}。${COPY_CODE}`]),
+    ? [`決定你接下來要做什麼。${JSON_ONLY}`, STEP_BY_STEP, `回答的樣子，${COPY_CODE}`, block({ for: code, steps: stepsExample })]
+    : [`決定你這一次的動作。${JSON_ONLY}`, `動作前面再加一項 \`for\`，例如 ${inline({ for: code, ...actions[0].example })}。${COPY_CODE}`]),
   ...(!invite || you.learning === false ? [] : [stepsExample ? LESSON_AT_END : '只寫已經看見的事，別推測這回合的結果。' + LESSON_INVITE]),
 ].join('\n\n');
 
@@ -69,10 +69,10 @@ async function readScene(store, task) {
   return { template, state: world.state, names: await namesOf(store, world.id), decisions, invite };
 }
 
-export function renderPrompt(task, packet, scene, code) {
+function renderPrompt(task, packet, scene, code) {
   return [
     `# 任務：${task.title}`,
-    '請完成下面這件任務。需要的資料都在這裡，不必使用任何工具。',
+    `${packet.you ? ONE_SELF : '請完成下面這件任務。'}需要的資料都在這裡，不必使用任何工具。`,
     ...(packet.world ? [describeWorld(packet.world)] : []),
     ...(packet.you ? describeYou(packet.you) : []),
     ...TELL[task.kind](packet, scene, code),

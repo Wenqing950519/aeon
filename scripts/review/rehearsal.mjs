@@ -12,8 +12,12 @@ const activeWorlds = async (api) => (await api('GET', '/worlds')).worlds;
 
 async function playRounds(api, world, rounds) {
   for (let round = 1; round <= rounds; round += 1) {
-    const { people } = await api('GET', `/worlds/${world}/prompt`);
-    await api('POST', `/worlds/${world}/paste`, { people: people.map(versionsOf), text: say(Object.fromEntries(people.map(({ seat }) => [seat, { kind: 'buy', quantity: 1 }]))) });
+    let waiting = 1;
+    while (waiting) {
+      const { people, left } = await api('GET', `/worlds/${world}/prompt`);
+      await api('POST', `/worlds/${world}/paste`, { people: people.map(versionsOf), text: say({ kind: 'buy', quantity: 1 }) });
+      waiting = left;
+    }
   }
 }
 

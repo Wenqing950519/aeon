@@ -109,6 +109,14 @@ export async function claimAll(base, residents, worldId) {
   return seats;
 }
 
+// Every text a round still waits for, one for each resident, as if a person had carried all of them to separate chats.
+export async function copyEach(base, id) {
+  const { round } = await base.store.get('worlds', { id });
+  const tasks = await base.store.list('tasks', { where: { world_id: id, round, status: 'open' }, order: 'seat' });
+  const copied = await Promise.all(tasks.map(async (task) => ({ ...task, ...await base.must('GET', `/api/tasks/${task.id}/prompt`) })));
+  return { people: copied, prompts: copied.map(({ prompt }) => prompt) };
+}
+
 export const world = (base, id) => base.store.get('worlds', { id });
 
 export const openAlerts = async (base, rule) => base.store.list('alerts', { where: { status: 'open', rule } });

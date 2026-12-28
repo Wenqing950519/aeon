@@ -246,13 +246,17 @@ class AeonCommand(unittest.TestCase):
         self.run_command("", "next", key="")
         ahead = lambda *command: json.loads(self.run_command("", *command, "--next", key="")[1])
         self.assertEqual(ahead("act", '{"kind":"pass"}')["next"]["task"]["id"], "tsk_2")
-        third = ahead("act", '{"kind":"pass"}')
-        self.assertEqual((third["accepted"], third["next"]["task"]["id"]), (True, "tsk_3"), "another connection in this folder has work left")
-        self.assertEqual((third["next_steps"], "next_steps" in third["next"]), ('Recorded. The following task is in "next". Send one action.', False), "what to do is said once")
-        last = ahead("report", '{"summary":"好"}')
-        self.assertEqual((last["accepted"], last["next"]["task"]), (True, None))
+        last = ahead("act", '{"kind":"pass"}')
+        self.assertEqual((last["accepted"], last["next"]["task"]), (True, None), "another connection in this folder stands for somebody else")
+        self.run_command("", "next", key="")
+        self.run_command("", "report", '{"summary":"好"}', key="")
         self.assertEqual([body["task_id"] for body in [*fake.bodies("/agent/v1/act"), *fake.bodies("/agent/v1/report")]], ["tsk_1", "tsk_2", "tsk_3"])
         self.assertEqual(fake.keys_used("/agent/v1/report"), ["aeon_other-key"])
+
+    def test_a_resident_asks_only_for_what_is_theirs(self):
+        fake = self.serve(packets=[packet()])
+        self.run_command(fake.url, "next", "--resident", "res_1")
+        self.assertEqual(fake.bodies("/agent/v1/next"), [{"resident_id": "res_1", "client": "aeon.py"}])
 
     def test_a_long_answer_is_one_json_text_with_lines_of_a_readable_length(self):
         long = packet(view={"seat": "s01", "news": [{"text": "漲潮" * 30, "round": number} for number in range(4)]})

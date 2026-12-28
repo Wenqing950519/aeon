@@ -25,7 +25,19 @@ import { applyReport, returnExpiredTasks } from './tasks.mjs';
 import { transact } from './tx.mjs';
 
 const CALL_NEXT = 'Call next for another task, until nothing is waiting.';
+// A conversation that has been one resident must not go on as somebody else.
+const NOBODY = 'none';
+const callNext = ({ resident_id: id }) => (id ? `Call next with "resident_id": "${id}" for your own next task. Another resident needs a conversation of its own.` : CALL_NEXT);
+
+// Whose task is asked for: a resident's, nobody's (null), or anybody's (undefined).
+function readWhose({ resident_id: id }) {
+  if (id === undefined) return undefined;
+  const whose = readText({ resident_id: id }, 'resident_id', { max: 40 });
+  return whose === NOBODY ? null : whose;
+}
+const isTheirs = (task, whose) => whose === undefined || task.resident_id === whose;
 const MAX_ACTION = 8000;
+const MOST_NAMED = 200; // Residents a status names. `waiting` counts them all.
 
 const whoIs = (key, input) => ({
   actor: { kind: 'key', id: key.id },
@@ -99,7 +111,8 @@ async function countInvalid(tx, { key, task, error }) {
 // What this key could take right now, and the paused worlds that keep it from taking more.
 async function outlook(store, key) {
   const waiting = { turn: 0, host: 0, assignment: 0 };
-  if (isLifeKey(key)) return { waiting, pausedWorlds: [] };
+  const people = new Set();
+  if (isLifeKey(key)) return { waiting, people, pausedWorlds: [] };
   const paused = new Map();
   const held = await store.countBy('tasks', 'world_id', { status: 'claimed' });
   const worlds = new Map((await store.list('worlds', { columns: ['id', 'name', 'status', 'limits'] })).map((world) => [world.id, world]));
@@ -110,9 +123,11 @@ async function outlook(store, key) {
     const world = worlds.get(task.world_id);
     note(world);
     if (world && isWorldFull(world, held.get(world.id) ?? 0)) continue;
-    if (!world || world.status === 'running') waiting[task.kind] += 1;
+    if (world && world.status !== 'running') continue;
+    waiting[task.kind] += 1;
+    if (task.resident_id) people.add(task.resident_id);
   }
-  return { waiting, pausedWorlds: [...paused.values()] };
+  return { waiting, people, pausedWorlds: [...paused.values()] };
 }
 
 const countOf = ({ turn, host, assignment }) => turn + host + assignment;
@@ -138,10 +153,10 @@ async function worldOf(store, { world_id: id, resident_id: resident }) {
 }
 
 // Whoever reads "nothing is waiting" stops, and the person has to hear from it when to ask again.
-async function nothingNow(store, key) {
+async function nothingNow(store, key, whose) {
   const world = await worldOf(store, key);
   const stands = world && (STANDING[world.status] ?? `is in round ${world.round} of ${world.limits.max_rounds} and waits for ${WAITS_FOR[world.round_status]}`);
-  return `Nothing is waiting for this key now. ${world ? `The world "${world.name}" ${stands}. ` : ''}Stop here and tell the person, so that they know when to ask you again. Do not poll in a loop.`;
+  return `Nothing is waiting for ${whose ? 'you' : 'this key'} now. ${world ? `The world "${world.name}" ${stands}. ` : ''}Stop here and tell the person, so that they know when to ask you again. Do not poll in a loop.`;
 }
 
 function adviseStatus({ paused, held, waiting, pausedWorlds, nothing }) {
@@ -157,7 +172,7 @@ async function status(ctx, key) {
   const { paused } = await readAeonState(store);
   const current = isLifeKey(key) ? null : await heldBy(store, key);
   const held = await judgesItself(store, current, key.id) ? null : current;
-  const { waiting, pausedWorlds } = await outlook(store, key);
+  const { waiting, people, pausedWorlds } = await outlook(store, key);
   const { name, name_en: nameEn } = await readOptions(store);
   const daily = isLifeKey(key) ? await lifeAvailability(ctx, key, paused) : null;
   const reflections = daily ? 0 : await store.count('tasks', awaitingReflection(key));
@@ -167,6 +182,7 @@ async function status(ctx, key) {
     key: { label: key.label, scope: keyScope(key), expires_at: key.expires_at },
     current_task: held ? { id: held.id, kind: held.kind, title: held.title, lease_until: held.lease_until } : null,
     waiting,
+    ...(people.size && { waiting_residents: [...people].slice(0, MOST_NAMED) }),
     paused_worlds: pausedWorlds,
     ...(reflections && { pending_reflections: reflections }),
     ...daily ?? { next_steps: adviseStatus({ paused, held, waiting, pausedWorlds, nothing: await nothingNow(store, key) }) },
@@ -183,15 +199,15 @@ const SUBMIT = {
 };
 
 const PACKET_STEPS = {
-  turn: 'Decide as the resident in "you", then send exactly one action with act.',
+  turn: 'You are the resident in "you". Decide for yourself, then send exactly one action with act.',
   host: 'Decide what happens. You may make up what the setting leaves open, as long as it fits what happened before. Then send your ruling with report.',
   assignment: 'Do the work in the brief, then send it with report.',
 };
 
-async function pickTask(tx, key) {
+async function pickTask(tx, key, whose) {
   const unavailable = new Set();
   for (const task of await tx.store.list('tasks', { where: { status: 'open' } })) {
-    if (unavailable.has(task.world_id) || !keyCovers(key, task) || await judgesItself(tx.store, task, key.id)) continue;
+    if (!isTheirs(task, whose) || unavailable.has(task.world_id) || !keyCovers(key, task) || await judgesItself(tx.store, task, key.id)) continue;
     if (!task.world_id || await canJoinWorld(tx, await tx.world(task.world_id))) return task;
     unavailable.add(task.world_id);
   }
@@ -204,7 +220,7 @@ function returnHost(tx, task) {
     { status: 'open', claimed_by: null, lease_until: null, updated_at: tx.at });
 }
 
-async function claim(tx, key) {
+async function claim(tx, key, whose) {
   await requireAeonActive(tx);
   await requireKey(tx, key);
   let held = await heldBy(tx.store, key);
@@ -212,7 +228,8 @@ async function claim(tx, key) {
     returnHost(tx, held);
     held = null;
   }
-  const task = held ?? await pickTask(tx, key);
+  if (held && !isTheirs(held, whose)) throw new AeonError('holds_other');
+  const task = held ?? await pickTask(tx, key, whose);
   if (!task) {
     if (key.world_id) await activeWorld(tx, { world_id: key.world_id });
     return null;
@@ -225,19 +242,20 @@ async function claim(tx, key) {
   return task.id;
 }
 
-async function next(ctx, key, input = {}) {
+async function next(ctx, key, input) {
+  const whose = readWhose(input);
   if (readFlag(input, 'reflection')) {
     return transact(ctx, async (tx) => {
       await requireAeonActive(tx);
       await requireKey(tx, key);
-      const reflection = await nextReflection(tx, key);
+      const reflection = await nextReflection(tx, key, whose);
       return { task: null, reflection, next_steps: reflection
         ? 'Reflect only on the supplied result. Call lesson with reflection=true, task_id and text or skip=true.'
         : 'No result is ready. Do not poll.' };
     });
   }
-  const id = await transact(ctx, (tx) => claim(tx, key));
-  if (!id) return { task: null, next_steps: await nothingNow(ctx.store, key) };
+  const id = await transact(ctx, (tx) => claim(tx, key, whose));
+  if (!id) return { task: null, next_steps: await nothingNow(ctx.store, key, whose) };
   const task = await ctx.store.get('tasks', { id });
   const packet = await buildPacket(ctx.store, task);
   return { ...packet, submit: SUBMIT[task.kind](task, packet), next_steps: PACKET_STEPS[task.kind] };
@@ -250,7 +268,7 @@ function actReceipt(task, { step, observation, done, ended, reflect }, replayed)
     accepted: true, replayed, task_id: task.id, done,
     ...((reflect || task.review === 'reflect') && { reflection_pending: true }),
     ...(step ? { step, observation } : {}),
-    next_steps: done ? `${reached}Recorded. ${timing} this resident learned something worth keeping, send it with lesson and task_id ${task.id}. ${CALL_NEXT}` : `Read the observation, then send your next action with act and "step": ${step + 1}.`,
+    next_steps: done ? `${reached}Recorded. ${timing} you learned something worth keeping, send it with lesson and task_id ${task.id}. ${callNext(task)}` : `Read the observation, then send your next action with act and "step": ${step + 1}.`,
   };
 }
 
@@ -306,7 +324,7 @@ async function report(ctx, key, input) {
     if (task instanceof AeonError) return task;
     if (task.kind === 'turn') throw new AeonError('wrong_operation', { kind: task.kind, use: 'act' });
     const world = await activeWorld(tx, task);
-    const receipt = (replayed) => ({ accepted: true, replayed, task_id: id, done: true, next_steps: `Recorded. ${CALL_NEXT}` });
+    const receipt = (replayed) => ({ accepted: true, replayed, task_id: id, done: true, next_steps: `Recorded. ${callNext(task)}` });
     if (task.status === 'done' && task.done_by === key.id) {
       const isSame = task.kind === 'host' ? sameValue(task.result.ruling, sent) : await isSameReport(task.result, sent);
       if (isSame) return receipt(true);
@@ -351,10 +369,10 @@ const lesson = (ctx, key, input) => transact(ctx, async (tx) => {
   const reflection = readFlag(input, 'reflection');
   if (skip && (!reflection || input.text !== undefined)) throw new AeonError('reflection_closed');
   await checkReflection(tx, task, skip);
-  if (skip) return { accepted: true, skipped: true, replayed: task.review === 'skipped_reflection', task_id: task.id, next_steps: CALL_NEXT };
+  if (skip) return { accepted: true, skipped: true, replayed: task.review === 'skipped_reflection', task_id: task.id, next_steps: callNext(task) };
   const { id, status: state, replayed = false } = await proposeLesson(tx, { task, input, who: whoIs(key, input) });
-  const outcome = { approved: 'Added to this resident\'s memory.', rejected: 'The admin already turned this one down.' }[state] ?? 'Saved for the admin to review.';
-  return { accepted: true, replayed, lesson_id: id, status: state, next_steps: `${outcome} ${CALL_NEXT}` };
+  const outcome = { approved: 'Added to your memory.', rejected: 'The admin already turned this one down.' }[state] ?? 'Saved for the admin to review.';
+  return { accepted: true, replayed, lesson_id: id, status: state, next_steps: `${outcome} ${callNext(task)}` };
 });
 
 const release = (ctx, key, input) => transact(ctx, async (tx) => {
@@ -390,16 +408,18 @@ export function describeError(error) {
   return { status, body: { error: { code, message, fix }, next_steps: fix } };
 }
 
-// With "next": true the answer to a finished task brings the following one along: a whole round takes one call per task.
+// With "next": true the answer to a finished task brings the following one along, for the same resident only. After a
+// task that belongs to nobody it is one that belongs to nobody: a host who saw everything must not wake up as a resident.
 // The answer is recorded by then, so whatever keeps the following task away must not look like a refusal of this one.
 // What to do now stands in one place, at the end of the whole answer.
 const goingOn = (handBack) => async (ctx, key, input) => {
   const isAsked = readFlag(input, 'next');
   const { next_steps: told, ...receipt } = await handBack(ctx, key, input);
   if (!isAsked || !receipt.done) return { ...receipt, next_steps: told };
-  const { next_steps: todo, ...following } = await next(ctx, key).catch((error) => describeError(error).body);
+  const { resident_id: whose } = await ctx.store.get('tasks', { id: receipt.task_id });
+  const { next_steps: todo, ...following } = await next(ctx, key, { resident_id: whose ?? NOBODY }).catch((error) => describeError(error).body);
   const onward = following.task ? `The following task is in "next". ${todo}` : todo;
-  return { ...receipt, next: { task: null, ...following }, next_steps: told.replace(CALL_NEXT, () => onward) };
+  return { ...receipt, next: { task: null, ...following }, next_steps: told.replace(callNext({ resident_id: whose }), () => onward) };
 };
 
 const lifeSave = async (ctx, key, input) => lifeOnward(ctx, key, await lifeCommit(ctx, key, input));

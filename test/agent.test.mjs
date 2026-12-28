@@ -4,7 +4,7 @@ import { ORIGIN, addResidents, claimAll, openAlerts, openBase, runningWorld, wor
 
 const BUY = { kind: 'buy', quantity: 1 };
 
-test('one session can take a task, answer it, and move on to the next resident', async (context) => {
+test('one key can serve one resident after the other, each asked for on their own', async (context) => {
   const base = openBase(context);
   const { id } = await runningWorld(base, 2, { template: 'harbor' });
   const key = await base.key();
@@ -29,23 +29,52 @@ test('one session can take a task, answer it, and move on to the next resident',
 
 test('the answer to a finished task brings the following one, but only when it is asked for', async (context) => {
   const base = openBase(context);
-  const { id } = await runningWorld(base, 2, { template: 'harbor' });
-  const key = await base.key({ type: 'world', world_id: id });
+  const { residents } = await runningWorld(base, 2, { template: 'harbor' });
+  const key = await base.key();
   const act = async ({ task }, more) => (await base.agent(key, 'act', { task_id: task.id, action: { kind: 'board', topic: 'help' }, ...more })).body;
   const held = () => base.store.count('tasks', { status: 'claimed' });
   const { body: first } = await base.agent(key, 'next');
+  const { task: own } = await base.must('POST', '/api/tasks', { title: '寫一句話', brief: '寫一句話。', resident_id: residents[0] });
 
   assert.equal((await act(first, { next: 'yes' })).error.code, 'invalid_input');
   const receipt = await act(first, { next: true });
-  assert.deepEqual([receipt.accepted, receipt.next.you.name, await held()], [true, '居民2', 1], 'a refused request had handed nothing in');
-  assert.match(receipt.next_steps, new RegExp(`lesson and task_id ${first.task.id}\\. The following task is in "next"\\. Decide as the resident in "you", then send exactly one action with act\\.$`));
+  assert.deepEqual([receipt.accepted, receipt.next.task.id, receipt.next.you.name, await held()], [true, own.id, '居民1', 1], 'a refused request had handed nothing in');
+  assert.match(receipt.next_steps, new RegExp(`lesson and task_id ${first.task.id}\\. The following task is in "next"\\. `));
   assert.equal(receipt.next.next_steps, undefined, 'what to do is said once');
-  assert.deepEqual((await base.agent(key, 'next')).body.view, receipt.next.view, 'the same packet as when it is asked for alone');
+  assert.deepEqual((await base.agent(key, 'next')).body.brief, receipt.next.brief, 'the same packet as when it is asked for alone');
   assert.equal((await act(first, { next: true })).replayed, true, 'a lost answer can be asked for again');
 
-  const alone = await act(receipt.next);
-  assert.deepEqual([alone.next, await held()], [undefined, 0]);
-  assert.match(alone.next_steps, /Call next/);
+  const last = (await base.agent(key, 'report', { task_id: own.id, report: { summary: '好。' }, next: true })).body;
+  assert.deepEqual([last.next, await held()], [{ task: null }, 0], 'the task of somebody else is not brought along');
+  assert.match(last.next_steps, /Nothing is waiting for you now/);
+});
+
+test('whoever says who they are gets nothing that belongs to anybody else', async (context) => {
+  const base = openBase(context);
+  const { id, residents: [first, second] } = await runningWorld(base, 2, { template: 'harbor' });
+  await base.must('POST', '/api/tasks', { title: '市集報告', brief: '寫三句話。' });
+  const key = await base.key();
+  const ask = async (resident_id) => (await base.agent(key, 'next', { resident_id })).body;
+  const waiting = async () => (await base.agent(key, 'status')).body.waiting_residents;
+  assert.deepEqual((await waiting()).sort(), [first, second].sort());
+
+  const mine = await ask(second);
+  assert.equal(mine.you.name, '居民2');
+  assert.deepEqual([(await ask(first)).error.code, (await ask('none')).error.code], ['holds_other', 'holds_other'], 'not even a look at what somebody else holds');
+  assert.equal((await ask(second)).task.id, mine.task.id);
+  await base.agent(key, 'act', { task_id: mine.task.id, action: { kind: 'pass' } });
+  const nothing = await ask(second);
+  assert.equal(nothing.task, null);
+  assert.ok(!JSON.stringify(nothing).includes('居民1'));
+  assert.deepEqual(await waiting(), [first]);
+
+  const report = await ask('none');
+  assert.deepEqual([report.task.kind, report.you], ['assignment', null]);
+  const receipt = (await base.agent(key, 'report', { task_id: report.task.id, report: { summary: '好。' }, next: true })).body;
+  assert.deepEqual(receipt.next, { task: null }, 'who wrote the report does not become a resident on the way');
+  assert.equal((await ask(first)).you.name, '居民1');
+  assert.equal((await ask('')).error.code, 'invalid_input');
+  assert.equal((await world(base, id)).round, 1);
 });
 
 test('whatever keeps the following task away never looks like a refusal of the one that was handed in', async (context) => {
@@ -56,7 +85,7 @@ test('whatever keeps the following task away never looks like a refusal of the o
   const hand = async () => (await base.agent(key, 'act', { task_id: task.id, action: { kind: 'pass' }, next: true }));
   const waiting = await hand();
   assert.deepEqual([waiting.status, waiting.body.accepted, waiting.body.next], [200, true, { task: null }], 'what to do is said once');
-  assert.match(waiting.body.next_steps, /^Recorded\..*Nothing is waiting for this key/);
+  assert.match(waiting.body.next_steps, /^Recorded\..*Nothing is waiting for you/);
 
   // The place where the following task is looked for breaks down after the answer was saved.
   const { list } = base.store;

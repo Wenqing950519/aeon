@@ -3,10 +3,10 @@
 
   python3 aeon.py connect CODE --url ADDRESS trade a one-time code for a key, once
   python3 aeon.py status                     who am I, is work waiting
-  python3 aeon.py next                       take a task
+  python3 aeon.py next --resident ID         take a task of the resident you are
   python3 aeon.py act '{"kind":"pass"}'      hand back an action for a turn task
   python3 aeon.py report "@report.json"      hand back a report or a host ruling
-                                             --next with either one takes the following task too
+                                             --next takes your following task too
   python3 aeon.py lesson "One plain sentence"
   python3 aeon.py next --reflection          read a settled result requested with act --reflect
   python3 aeon.py lesson --task ID --reflection "One observation"   or --skip instead of text
@@ -257,7 +257,7 @@ def alert_body(options):
 
 
 BODIES = {
-    "next": lambda options: {"reflection": True} if options.reflection else {},
+    "next": lambda options: {"resident_id": options.resident, "reflection": options.reflection or None},
     "act": action_body,
     "report": report_body,
     "lesson": lesson_body,
@@ -318,19 +318,6 @@ def take(options, connections, operation, body):
             return status, answer  # a later connection is a different authorization
         replies.append((status, answer))
     return next((reply for reply in replies if reply[0] == 200), replies[0])
-
-
-def go_on(options, connections, connection, answer):
-    """The following task came with the receipt. When this connection has none left, another one in this folder may."""
-    task = answer["next"].get("task")
-    if task and not options.key:
-        remember(connection, task["id"])
-    others = [] if task else [item for item in connections if item is not connection]
-    following = take(options, others, "next", {})[1] if others else {}
-    if not following.get("task"):
-        return answer
-    advice = following.pop("next_steps")
-    return {**answer, "next": following, "next_steps": f'Recorded. The following task is in "next". {advice}'}
 
 
 def holder(connections, place):
@@ -399,8 +386,10 @@ def run(options):
     if getattr(options, "next", False):
         body["next"] = True
     status, answer = send(options, connection, options.command, body)
-    if body.get("next") and "next" in answer:
-        answer = go_on(options, connections, connection, answer)
+    # Only this connection goes on: another one in this folder stands for somebody else.
+    task = (answer.get("next") or {}).get("task") if body.get("next") else None
+    if task and not options.key:
+        remember(connection, task["id"])
     return status, answer
 
 
@@ -423,6 +412,7 @@ def build_parser():
     add("connect", "trade a one-time code for a key, which is kept next to this file", task=False).add_argument("code")
     add("status", "who you are and whether work is waiting", task=False)
     take_task = add("next", "take a task", task=False)
+    take_task.add_argument("--resident", help="the id of the resident you are, or none for a task that belongs to no resident")
     take_task.add_argument("--reflection", action="store_true", help="read a settled result without taking a new task")
     act = add("act", "hand back an action for a turn task")
     act.add_argument("action", help="one JSON object, @file or -")
@@ -431,7 +421,7 @@ def build_parser():
     report = add("report", "hand back a report or a host ruling")
     report.add_argument("report", help="a JSON object or plain text, @file or -")
     for command in (act, report):
-        command.add_argument("--next", action="store_true", help="take the following task in the same go")
+        command.add_argument("--next", action="store_true", help="take the following task of the same resident in the same go")
     lesson = add("lesson", "suggest one thing the resident should remember")
     lesson.add_argument("text", nargs="?")
     lesson.add_argument("--reflection", action="store_true", help="answer a settled result with --task and its original task id")

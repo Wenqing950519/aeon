@@ -1,5 +1,5 @@
 // The two texts of one step in daily life, for an AI that can only chat: what to do next, and what came of it.
-import { DATA_NOTE, JSON_ONLY, describeMemory, describeSelf, inline, section } from './prompt-parts.mjs';
+import { DATA_NOTE, JSON_ONLY, ONE_SELF, describeMemory, describeSelf, inline, section } from './prompt-parts.mjs';
 import { quoted } from '../templates/shape.mjs';
 
 const LENGTH = 240;
@@ -9,7 +9,7 @@ const HABIT = { reference: '查規定與紀錄', field: '看現場與個案' };
 
 const lines = (items) => items.filter(Boolean).map((item) => `- ${quoted(item)}`).join('\n');
 const optional = (title, items) => (items.filter(Boolean).length ? [section(title, lines(items))] : []);
-const writing = (language) => (language === 'Traditional Chinese' ? '用繁體中文寫' : '用這位居民的個性所用的語言寫');
+const writing = (language) => (language === 'Traditional Chinese' ? '用繁體中文寫' : '用你的個性所用的語言寫');
 
 const DONE = { read: ({ title, observed }) => `讀了「${title}」：${observed}`, web: () => '讀了一個公開網頁', reflect: () => '停下來回想', rest: () => '休息了一陣子' };
 
@@ -73,15 +73,15 @@ const copyName = (named) => `\`for\`：照抄 \`${named}\`，貼回來時才不�
 export function choiceText(packet, named) {
   const { you, evidence, language } = packet;
   return [
-    `# 替「${you.name}」選下一步`,
-    `${you.name}住在「河岸街區」。這裡沒有任務，每個人照自己的個性過日子。請決定${you.name}接下來想做什麼。需要的資料都在這裡，不必使用任何工具。`,
+    `# ${you.name}的下一步`,
+    `${ONE_SELF}你住在「河岸街區」，這裡沒有任務，每個人照自己的個性過日子。請決定你接下來想做什麼。需要的資料都在這裡，不必使用任何工具。`,
     describeSelf(you),
     describeMemory(you.memory.items),
     ...optional('你最近做過的事', evidence.map(recentStep)),
     ...optional('你放在心上的事', onYourMind(packet)),
     whatIsThere(packet),
     whatToDo(packet, named),
-    section('怎麼回答', `用這位居民的身分決定一件事。${JSON_ONLY}\n\n${lines([
+    section('怎麼回答', `決定你想做的一件事。${JSON_ONLY}\n\n${lines([
       copyName(named),
       '`intent`：想弄清楚或完成什麼',
       '`reason`：為什麼選這個，一句可以公開的話',
@@ -98,8 +98,8 @@ export const CHOSEN = {
 // go on the notice board.
 export function reviewText({ you, growth: { goal }, open_question: question, language }, { named, decision, material, mayAim, mayShare }) {
   return [
-    `# 替「${you.name}」回顧這一步`,
-    `剛才替${you.name}選了：${CHOSEN[decision.kind](material?.title)}。\n\n${lines([`想做什麼：${decision.intent}`, `理由：${decision.reason}`])}`,
+    `# ${you.name}回顧這一步`,
+    `${ONE_SELF}你剛才選了：${CHOSEN[decision.kind](material?.title)}。\n\n${lines([`想做什麼：${decision.intent}`, `理由：${decision.reason}`])}`,
     describeSelf(you),
     ...(material ? [section('你看到的內容', `${DATA_NOTE}\n\n「${material.title}」：${material.text}`)] : []),
     ...optional('你放在心上的事', [goal && `目標：${goal.text}`, question && `還沒弄清楚的問題：${question}`]),

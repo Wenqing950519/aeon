@@ -24,10 +24,12 @@ async function personalOutcome(tx, task, outcome) {
   return { ...outcome, public: everyone, private: individual?.[task.seat] ?? null };
 }
 
-export async function nextReflection(tx, key) {
+// whose: the resident who looks back. Without one, whoever this key played comes first.
+export async function nextReflection(tx, key, whose) {
+  const mine = { ...awaitingReflection(key), ...(whose !== undefined && { resident_id: whose }) };
   // Only the oldest outstanding round of each world can be first in line.
   const tasks = await tx.store.list('tasks', {
-    where: awaitingReflection(key), columns: ['id', 'world_id', 'resident_id', 'kind', 'round'], per: 'world_id', limit: 1,
+    where: mine, columns: ['id', 'world_id', 'resident_id', 'kind', 'round'], per: 'world_id', limit: 1,
   });
   for (const candidate of tasks) {
     if (!keyCovers(key, candidate)) continue;
