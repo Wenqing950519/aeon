@@ -9,28 +9,49 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: aeon-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
 jobs:
+  d1:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      # Same inputs as test:cloud. Node partitions the files before starting Miniflare.
+      - name: Tests on D1 under Miniflare
+        run: node --import ./test/use-d1.mjs --test --test-concurrency=4 --test-shard=${{ matrix.shard }} test/*.test.mjs test/*.cloud.mjs
+
   verify:
     runs-on: windows-2025
     timeout-minutes: 20
-    env:
-      WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-          cache: npm
+      - *node
       - run: npm ci
       - name: Lint gate and tests on SQLite
         run: npm test
       - name: Quality budget is not looser than main
         run: node scripts/smell-gate.mjs --base origin/main
-      - name: Tests on D1 under Miniflare
-        run: npm run test:cloud
       - name: Connector kit tests
         run: npm run test:kit
       - name: Validate Worker bundle and configuration

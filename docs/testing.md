@@ -6,6 +6,8 @@
 
 ## 每次都要跑的三組
 
+GitHub Actions 把 D1 測試交給兩台獨立的 Windows 執行機，各跑一半檔案，與 SQLite、連接工具及打包檢查同時進行。兩組 D1 和 verify 都必須通過。新增測試檔沿用下方指令的命名規則，若改動 `test:cloud` 的參數，也要同步更新 `.github/workflows/ci.yml`。
+
 ```powershell
 npm.cmd install
 npm.cmd test
